@@ -2,6 +2,7 @@ package com.flclash.nativevpn.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.flclash.nativevpn.i18n.AppLanguage
 import com.flclash.nativevpn.model.AutoPingConfig
 import com.flclash.nativevpn.model.CustomProxyGroup
 import com.flclash.nativevpn.model.ProxyGroupType
@@ -26,6 +27,7 @@ class SettingsRepository(context: Context) {
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val nodesFile = File(context.applicationContext.filesDir, "nodes_v2.json")
+    private val nodesWriteLock = Any()
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("flclash_native_prefs", Context.MODE_PRIVATE)
@@ -45,7 +47,7 @@ class SettingsRepository(context: Context) {
     private val _customGroups = MutableStateFlow(loadCustomGroups())
     val customGroups: StateFlow<List<CustomProxyGroup>> = _customGroups.asStateFlow()
 
-    private val _activeGroupId = MutableStateFlow(prefs.getString(KEY_ACTIVE_GROUP_ID, GROUP_ALL_ID) ?: GROUP_ALL_ID)
+    private val _activeGroupId = MutableStateFlow(prefs.getString(KEY_ACTIVE_GROUP_ID, GROUP_AUTO_ID) ?: GROUP_AUTO_ID)
     val activeGroupId: StateFlow<String> = _activeGroupId.asStateFlow()
 
     private val _selectedNodeId = MutableStateFlow(prefs.getString(KEY_SELECTED_NODE_ID, null))
@@ -69,11 +71,32 @@ class SettingsRepository(context: Context) {
     private val _proxyViewConfig = MutableStateFlow(loadProxyViewConfig())
     val proxyViewConfig: StateFlow<ProxyViewConfig> = _proxyViewConfig.asStateFlow()
 
+    private val _appLanguage = MutableStateFlow(
+        AppLanguage.fromCode(
+            prefs.getString(KEY_APP_LANGUAGE, null) ?: AppLanguage.systemDefault().code
+        ).code
+    )
+    val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
+
+    private val _isLanguageOnboardingDone = MutableStateFlow(
+        prefs.getBoolean(KEY_LANGUAGE_ONBOARDING_DONE, false)
+    )
+    val isLanguageOnboardingDone: StateFlow<Boolean> = _isLanguageOnboardingDone.asStateFlow()
+
     fun saveNodes(list: List<ProxyNode>) {
         _nodes.value = list
         val encoded = json.encodeToString(list)
         ioScope.launch {
-            runCatching { nodesFile.writeText(encoded, Charsets.UTF_8) }
+            synchronized(nodesWriteLock) {
+                runCatching {
+                    val tmp = File(nodesFile.parentFile, "${nodesFile.name}.tmp")
+                    tmp.writeText(encoded, Charsets.UTF_8)
+                    if (!tmp.renameTo(nodesFile)) {
+                        nodesFile.writeText(encoded, Charsets.UTF_8)
+                        tmp.delete()
+                    }
+                }
+            }
         }
     }
 
@@ -104,6 +127,31 @@ class SettingsRepository(context: Context) {
     fun setSelectedNodeName(name: String?) {
         _selectedNodeName.value = name
         prefs.edit().putString(KEY_SELECTED_NODE, name).apply()
+    }
+
+    fun clearSelectedNode() {
+        _selectedNodeId.value = null
+        _selectedNodeName.value = null
+        prefs.edit()
+            .remove(KEY_SELECTED_NODE_ID)
+            .remove(KEY_SELECTED_NODE)
+            .apply()
+    }
+
+    fun setAppLanguage(code: String) {
+        val valid = AppLanguage.fromCode(code).code
+        _appLanguage.value = valid
+        prefs.edit().putString(KEY_APP_LANGUAGE, valid).apply()
+    }
+
+    fun completeLanguageOnboarding(code: String) {
+        val valid = AppLanguage.fromCode(code).code
+        _appLanguage.value = valid
+        _isLanguageOnboardingDone.value = true
+        prefs.edit()
+            .putString(KEY_APP_LANGUAGE, valid)
+            .putBoolean(KEY_LANGUAGE_ONBOARDING_DONE, true)
+            .commit()
     }
 
     fun updateRoutingConfig(transform: (RoutingConfig) -> RoutingConfig) {
@@ -223,5 +271,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_SPLIT_TUNNEL = "split_tunnel_v1"
         private const val KEY_THEME = "theme_config_v1"
         private const val KEY_PROXY_VIEW = "proxy_view_config_v1"
+        private const val KEY_APP_LANGUAGE = "app_language_v1"
+        private const val KEY_LANGUAGE_ONBOARDING_DONE = "language_onboarding_done_v1"
     }
 }

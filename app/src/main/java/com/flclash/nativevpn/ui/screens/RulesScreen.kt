@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.flclash.nativevpn.core.MihomoConfigGenerator
+import com.flclash.nativevpn.i18n.LocalAppStrings
 import com.flclash.nativevpn.ui.MainViewModel
 import com.flclash.nativevpn.ui.components.cardBorderStroke
 import com.flclash.nativevpn.ui.components.formatBytes
@@ -94,6 +95,7 @@ private fun NetIconBadge(icon: ImageVector, active: Boolean) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RulesScreen(viewModel: MainViewModel) {
+    val s = LocalAppStrings.current
     val routing by viewModel.routingConfig.collectAsState()
     val subscriptions by viewModel.subscriptions.collectAsState()
     val isImporting by viewModel.isImporting.collectAsState()
@@ -126,10 +128,10 @@ fun RulesScreen(viewModel: MainViewModel) {
                 ) {
                     NetIconBadge(Icons.Rounded.VpnKey, subscriptions.isNotEmpty())
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Подписки", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(s.netSubscriptions, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (subscriptions.isEmpty()) "Добавьте ссылку на подписку"
-                            else "Профилей: ${subscriptions.size}",
+                            if (subscriptions.isEmpty()) s.netAddSubHint
+                            else String.format(s.netProfilesCount, subscriptions.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -139,7 +141,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                             onClick = { viewModel.refreshAllSubscriptions(silent = false) },
                             enabled = !isImporting
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Обновить все")
+                            Icon(Icons.Rounded.Refresh, contentDescription = s.netRefreshAll)
                         }
                     }
                     Button(
@@ -150,7 +152,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isImporting) "..." else "Добавить", maxLines = 1)
+                        Text(if (isImporting) "..." else s.netAdd, maxLines = 1)
                     }
                 }
 
@@ -163,7 +165,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                             .padding(14.dp)
                     ) {
                         Text(
-                            text = "Здесь будут отображаться ваши подписки. Нажмите «Добавить» и вставьте ссылку от VPN-провайдера.",
+                            text = s.netEmptySubs,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -191,9 +193,9 @@ fun RulesScreen(viewModel: MainViewModel) {
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    val exp = formatExpireDate(profile.expireEpochSeconds)
+                                    val exp = formatExpireDate(profile.expireEpochSeconds, s.languageCode)
                                     Text(
-                                        text = "Серверов: ${profile.nodeCount}" + if (exp.isNotEmpty()) " • до $exp" else "",
+                                        text = String.format(s.netNodesCount, profile.nodeCount) + if (exp.isNotEmpty()) " • ${s.netUntil} $exp" else "",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -201,17 +203,17 @@ fun RulesScreen(viewModel: MainViewModel) {
                                 Row {
                                     if (profile.url.startsWith("http", ignoreCase = true)) {
                                         IconButton(onClick = { clipboard.setText(AnnotatedString(profile.url)) }) {
-                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Копировать ссылку", modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = s.netCopyLink, modifier = Modifier.size(18.dp))
                                         }
                                         IconButton(
                                             onClick = { viewModel.refreshSubscription(profile) },
                                             enabled = !isImporting
                                         ) {
-                                            Icon(Icons.Rounded.Refresh, contentDescription = "Обновить", modifier = Modifier.size(19.dp))
+                                            Icon(Icons.Rounded.Refresh, contentDescription = s.netRefresh, modifier = Modifier.size(19.dp))
                                         }
                                     }
                                     IconButton(onClick = { viewModel.deleteSubscription(profile.id) }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Удалить", modifier = Modifier.size(19.dp))
+                                        Icon(Icons.Rounded.Delete, contentDescription = s.proxiesDelete, modifier = Modifier.size(19.dp))
                                     }
                                 }
                             }
@@ -225,7 +227,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                                         .clip(RoundedCornerShape(999.dp))
                                 )
                                 Text(
-                                    text = "${formatBytes(profile.usedBytes)} / ${formatBytes(profile.totalBytes)}",
+                                    text = "${formatBytes(profile.usedBytes, s)} / ${formatBytes(profile.totalBytes, s)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -240,9 +242,9 @@ fun RulesScreen(viewModel: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Обновлять при запуске", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(s.netAutoUpdateOnStart, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(
-                                "Автосинхронизация серверов при старте",
+                                s.netAutoUpdateOnStartSub,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -274,9 +276,9 @@ fun RulesScreen(viewModel: MainViewModel) {
                 ) {
                     NetIconBadge(Icons.Rounded.WifiTethering, routing.allowLan)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Раздача VPN по Wi-Fi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(s.netShareWifi, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Открыть прокси-порт для ПК, ТВ и других устройств",
+                            s.netShareWifiSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -302,7 +304,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("HTTP / SOCKS5 адрес", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(s.netProxyAddress, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 lanAddress,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -312,7 +314,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                             )
                         }
                         IconButton(onClick = { clipboard.setText(AnnotatedString(lanAddress)) }) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Копировать", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = s.netCopy, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -346,15 +348,15 @@ fun RulesScreen(viewModel: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Новая подписка", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(s.netNewSub, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     IconButton(onClick = { showAddSubDialog = false }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
+                        Icon(Icons.Rounded.Close, contentDescription = s.proxiesClose)
                     }
                 }
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Ссылка подписки") },
+                    label = { Text(s.netSubUrl) },
                     placeholder = { Text("https://...") },
                     singleLine = true,
                     shape = RoundedCornerShape(20.dp),
@@ -363,7 +365,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Название (необязательно)") },
+                    label = { Text(s.netSubNameOpt) },
                     singleLine = true,
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -384,7 +386,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                     ) {
                         Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Вставить")
+                        Text(s.netPaste)
                     }
                     Button(
                         enabled = url.isNotBlank() && !isImporting,
@@ -393,7 +395,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                             if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
                                 viewModel.importSubscriptionFromUrl(name, trimmed)
                             } else {
-                                viewModel.importRawText(trimmed, name.ifBlank { "Подписка" })
+                                viewModel.importRawText(trimmed, name.ifBlank { s.dashSubscription })
                             }
                             showAddSubDialog = false
                         },
@@ -402,7 +404,7 @@ fun RulesScreen(viewModel: MainViewModel) {
                             .weight(1.3f)
                             .height(48.dp)
                     ) {
-                        Text(if (isImporting) "Загрузка..." else "Добавить", fontWeight = FontWeight.SemiBold)
+                        Text(if (isImporting) s.netLoading else s.netAdd, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

@@ -63,37 +63,37 @@ jobs:
       - name: Prepare APK Artifacts
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.2-universal-release.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.2-arm64-v8a-release.apk
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.2-armeabi-v7a-release.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.2-x86_64-release.apk
+          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.3-universal-release.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.3-arm64-v8a-release.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.3-armeabi-v7a-release.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.3-x86_64-release.apk
           ls -lh dist/
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KestrelTun-v1.2.2-release-apks
+          name: KestrelTun-v1.2.3-release-apks
           path: dist/*.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.2
-          name: KestrelTun v1.2.2 (Reliable Auto-Recovery Watchdog)
+          tag_name: v1.2.3
+          name: KestrelTun v1.2.3 (Zero-Touch Auto Mode & 6 Languages)
           body: |
-            ### What's New in KestrelTun v1.2.2
-            - **Reactive Core-Log Drop Detector (Works with RU Bypass)**: Listens directly to `mihomo` proxy dial errors (`>= 3` real `dial PROXY` failures within 15s, strictly ignoring `DIRECT` traffic and `context canceled`) with zero extra traffic or radio wakeups.
-            - **Fixed Mobile LTE Recovery Blocking**: Removed overly strict `NET_CAPABILITY_VALIDATED` gate that silently blocked auto-recovery on cellular networks where captive-portal validation is unavailable; added immediate 2-minute cooldown when 0 servers respond to protect battery during real offline periods.
-            - **Anti-False-Positive Guards**: Added a 6s post-switch grace period (ignoring trailing timeouts from the previous node), a 45s healthy-check cooldown (preventing repeated pings on single dead hosts or long uploads), and effective-transport tracking to stop Wi-Fi + LTE flapping when Mobile Data Always Active is enabled.
-            - **Enhanced Diagnostic Header**: Diagnostic logs now include Auto-Tunneling state, `RecoverOnDrop` flag, and current watchdog status.
+            ### What's New in KestrelTun v1.2.3
+            - **6-Language Localization**: English, Russian, Chinese, Spanish, German, and Turkish with a first-launch-only language picker and instant language switching in Settings.
+            - **Zero-Touch Auto Mode**: Auto-group enabled by default, pre-verification of recovery candidates before switching live traffic, 10-minute cooldown for failed nodes, `toleranceMs` hysteresis fix, and reactive recovery even when screen is off.
+            - **Core Watchdog & Battery Optimization**: Automatic `mihomo` restart on unexpected process exit and 1-tap Battery Optimization whitelist in Settings -> Auto.
+            - **Bug Fixes**: Fixed standard/URL-safe Base64, IPv6, and unencoded URI fragments in `SubscriptionParser`; fixed VPN start/stop race conditions; atomic `nodes_v2.json` writes; persistent session traffic across tab switches; and `try/finally` temp core cleanup in `PingEngine`.
 
-            ### Что нового в KestrelTun v1.2.2
-            - **Реактивный детектор обрывов по логам ядра (работает с RU Bypass)**: отслеживает реальные ошибки `dial PROXY` в потоке `mihomo` (≥ 3 ошибки за 15 сек, игнорируя `DIRECT` и `context canceled`) — срабатывает даже при активном прямом трафике и не тратит батарею.
-            - **Исправлено восстановление в мобильных сетях LTE**: снята жёсткая привязка к системному флагу `NET_CAPABILITY_VALIDATED`, который молча блокировал автопроверку на вышках без Google-валидации; при полном отсутствии интернета (0 ответивших серверов) сразу включается 2-минутная пауза без лишних повторов.
-            - **Защита от ложных срабатываний**: пауза 6 сек после переключения узла («хвост» старых ошибок), cooldown 45 сек после подтверждения живого узла (один недоступный сайт или аплоад не дёргают пинг) и определение эффективного транспорта без ложных обрывов при одновременно активных Wi-Fi и LTE.
-            - **Расширенный диагностический лог**: в шапку лога добавлены статус Автотуннелинга, состояние автопроверки при обрыве и текущий статус планировщика.
+            ### Что нового в KestrelTun v1.2.3
+            - **Локализация на 6 языков**: русский, английский, китайский, испанский, немецкий и турецкий — выбор строго при первом открытии и мгновенное переключение в Настройках.
+            - **Режим «Нажал и работает»**: авто-режим по умолчанию, предпроверка кандидатов до переключения живого трафика, 10-минутный cooldown для сбойных серверов, исправленный гистерезис `toleranceMs` и реактивное восстановление при выключенном экране.
+            - **Watchdog ядра и оптимизация батареи**: автоматический перезапуск `mihomo` при неожиданном падении и кнопка отключения оптимизации батареи в Настройках -> Авто.
+            - **Исправления багов**: парсер подписок (стандартный/URL-safe Base64, IPv6, фрагменты URI), защита от гонок запуска/остановки VPN, атомарная запись `nodes_v2.json`, сохранение трафика сессии при смене вкладок и очистка временного ядра в `PingEngine`.
           files: |
-            dist/KestrelTun-v1.2.2-universal-release.apk
-            dist/KestrelTun-v1.2.2-arm64-v8a-release.apk
-            dist/KestrelTun-v1.2.2-armeabi-v7a-release.apk
-            dist/KestrelTun-v1.2.2-x86_64-release.apk
+            dist/KestrelTun-v1.2.3-universal-release.apk
+            dist/KestrelTun-v1.2.3-arm64-v8a-release.apk
+            dist/KestrelTun-v1.2.3-armeabi-v7a-release.apk
+            dist/KestrelTun-v1.2.3-x86_64-release.apk

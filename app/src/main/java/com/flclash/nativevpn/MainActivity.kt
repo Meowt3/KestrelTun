@@ -85,9 +85,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.flclash.nativevpn.i18n.AppLanguage
+import com.flclash.nativevpn.i18n.LocalAppStrings
+import com.flclash.nativevpn.i18n.stringsFor
+import com.flclash.nativevpn.model.CoreEngineMode
 import com.flclash.nativevpn.ui.MainViewModel
 import com.flclash.nativevpn.ui.screens.DashboardScreen
 import com.flclash.nativevpn.ui.screens.ProxiesScreen
@@ -121,8 +128,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeConfig by viewModel.themeConfig.collectAsState()
             val runtimeState by viewModel.runtimeState.collectAsState()
+            val appLanguage by viewModel.appLanguage.collectAsState()
+            val isLanguageOnboardingDone by viewModel.isLanguageOnboardingDone.collectAsState()
+            val strings = remember(appLanguage) { stringsFor(appLanguage) }
 
+            CompositionLocalProvider(LocalAppStrings provides strings) {
             FlClashTheme(themeMode = themeConfig.mode, palette = themeConfig.palette) {
+                val s = LocalAppStrings.current
                 var selectedTab by remember { mutableIntStateOf(0) }
                 val snackbarHostState = remember { SnackbarHostState() }
                 val uiMessage by viewModel.uiMessage.collectAsState()
@@ -134,12 +146,21 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val tabs = remember {
+                if (!isLanguageOnboardingDone) {
+                    LanguageOnboardingDialog(
+                        initialCode = appLanguage,
+                        onConfirm = { chosenCode ->
+                            viewModel.completeLanguageOnboarding(chosenCode)
+                        }
+                    )
+                }
+
+                val tabs = remember(s) {
                     listOf(
-                        NavTab("Панель", Icons.Rounded.Dashboard),
-                        NavTab("Прокси", Icons.Rounded.Dns),
-                        NavTab("Сеть", Icons.Rounded.Tune),
-                        NavTab("Настройки", Icons.Rounded.Settings)
+                        NavTab(s.tabDashboard, Icons.Rounded.Dashboard),
+                        NavTab(s.tabProxies, Icons.Rounded.Dns),
+                        NavTab(s.tabNetwork, Icons.Rounded.Tune),
+                        NavTab(s.tabSettings, Icons.Rounded.Settings)
                     )
                 }
 
@@ -175,7 +196,11 @@ class MainActivity : ComponentActivity() {
                                                 )
                                         )
                                         Text(
-                                            text = if (runtimeState.isConnected) "Full TUN" else "Ожидание",
+                                            text = when {
+                                                runtimeState.isConnected -> s.statusFullTun
+                                                runtimeState.engineMode == CoreEngineMode.STARTING -> s.statusConnecting
+                                                else -> s.statusStandby
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -185,7 +210,7 @@ class MainActivity : ComponentActivity() {
                                     IconButton(onClick = { viewModel.selectFastestNow() }) {
                                         Icon(
                                             imageVector = Icons.Rounded.Bolt,
-                                            contentDescription = "Быстрейший сервер",
+                                            contentDescription = s.fastestServerCd,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -236,7 +261,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Icon(
                                     imageVector = if (runtimeState.isConnected) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (runtimeState.isConnected) "Остановить VPN" else "Запустить VPN",
+                                    contentDescription = if (runtimeState.isConnected) s.stopVpnCd else s.startVpnCd,
                                     modifier = Modifier
                                         .size(26.dp)
                                         .graphicsLayer { rotationZ = fabRot }
@@ -346,11 +371,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
         }
     }
 
     private fun toggleVpn() {
-        if (viewModel.runtimeState.value.isConnected) {
+        val rt = viewModel.runtimeState.value
+        if (rt.isConnected || rt.engineMode == CoreEngineMode.STARTING) {
             viewModel.stopVpnService()
             return
         }
@@ -402,4 +429,102 @@ class MainActivity : ComponentActivity() {
     }
 
     private data class NavTab(val label: String, val icon: ImageVector)
+}
+
+@androidx.compose.runtime.Composable
+private fun LanguageOnboardingDialog(
+    initialCode: String,
+    onConfirm: (String) -> Unit
+) {
+    var selectedCode by remember { mutableStateOf(AppLanguage.fromCode(initialCode).code) }
+    val previewStrings = remember(selectedCode) { stringsFor(selectedCode) }
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 8.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = previewStrings.onboardingTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = previewStrings.onboardingSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppLanguage.entries.forEach { lang ->
+                        val selected = lang.code == selectedCode
+                        Surface(
+                            onClick = { selectedCode = lang.code },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(text = lang.flag, fontSize = 18.sp)
+                                    Text(
+                                        text = lang.nativeName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                androidx.compose.material3.Button(
+                    onClick = { onConfirm(selectedCode) },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = previewStrings.onboardingContinue,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
 }

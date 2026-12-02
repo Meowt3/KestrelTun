@@ -18,12 +18,15 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import com.flclash.nativevpn.FlClashApp
 import com.flclash.nativevpn.MainActivity
+import com.flclash.nativevpn.R
 import com.flclash.nativevpn.core.MihomoConfigGenerator
+import com.flclash.nativevpn.i18n.stringsFor
 import com.flclash.nativevpn.model.CoreEngineMode
 import com.flclash.nativevpn.model.TrafficStats
 import com.flclash.nativevpn.model.VpnRuntimeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -32,15 +35,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class FlClashVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val vpnMutex = Mutex()
+    private var startJob: Job? = null
     private var vpnInterface: ParcelFileDescriptor? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastTransportType: Int = -1
     private val underlyingTransports = HashMap<Network, Int>()
     @Volatile private var networkLostAtElapsedMs: Long = 0L
+
+    private fun appStrings() = stringsFor((application as FlClashApp).repository.appLanguage.value)
 
     override fun onCreate() {
         super.onCreate()
@@ -58,8 +67,13 @@ class FlClashVpnService : VpnService() {
                 return START_STICKY
             }
             else -> {
-                startForegroundWithNotification("Подключение mihomo...")
-                serviceScope.launch { startVpn() }
+                startForegroundWithNotification(appStrings().msgConnectingCore)
+                startJob?.cancel()
+                startJob = serviceScope.launch {
+                    vpnMutex.withLock {
+                        startVpn()
+                    }
+                }
                 return START_STICKY
             }
         }
@@ -70,6 +84,7 @@ class FlClashVpnService : VpnService() {
         val repo = app.repository
         val pm = app.processManager
         val api = app.apiClient
+        val s = stringsFor(repo.appLanguage.value)
 
         val hasCore = pm.findMihomoBinary() != null
         val hasTun = HevTunBridge.isAvailable()
@@ -79,7 +94,7 @@ class FlClashVpnService : VpnService() {
                 engineMode = CoreEngineMode.STARTING,
                 coreBinaryFound = hasCore,
                 tunBinaryFound = hasTun,
-                statusMessage = "Запуск ядра mihomo..."
+                statusMessage = s.msgStartingCore
             )
         }
 
@@ -88,7 +103,7 @@ class FlClashVpnService : VpnService() {
                 it.copy(
                     isConnected = false,
                     engineMode = CoreEngineMode.MISSING_CORE_BINARY,
-                    statusMessage = "Не найден libmihomo.so в jniLibs/arm64-v8a"
+                    statusMessage = s.msgCoreMissing
                 )
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -111,7 +126,7 @@ class FlClashVpnService : VpnService() {
                 it.copy(
                     isConnected = false,
                     engineMode = CoreEngineMode.ERROR,
-                    statusMessage = "Не удалось запустить процесс mihomo"
+                    statusMessage = s.msgCoreStartFailed
                 )
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -134,7 +149,7 @@ class FlClashVpnService : VpnService() {
                 it.copy(
                     isConnected = false,
                     engineMode = CoreEngineMode.ERROR,
-                    statusMessage = "Ядро mihomo не запустилось (см. лог в Настройках)"
+                    statusMessage = s.msgCoreNotReady
                 )
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -151,7 +166,7 @@ class FlClashVpnService : VpnService() {
             api.selectProxy(MihomoConfigGenerator.MAIN_GROUP_NAME, exactName)
             api.selectProxy("GLOBAL", exactName)
             val actual = api.getSelectedProxy(MihomoConfigGenerator.MAIN_GROUP_NAME)
-            pm.appendLog("[PROXY] Активный сервер в ядре: ${actual ?: exactName}")
+            pm.appendLog("[PROXY] Active server in core: ${actual ?: exactName}")
         }
 
         HevTunBridge.stop()
@@ -209,7 +224,7 @@ class FlClashVpnService : VpnService() {
             CoreEngineMode.RUNNING_PROXY_VPN
         }
 
-        val modeLabel = if (tunStarted) "Подключено (Full TUN)" else "Подключено (Proxy-VPN)"
+        val modeLabel = if (tunStarted) s.statusConnectedFullTun else s.statusConnectedProxyVpn
         val activeDisplay = repo.selectedNodeName.value ?: exactName ?: "PROXY"
         _runtimeState.update {
             it.copy(
@@ -225,7 +240,9 @@ class FlClashVpnService : VpnService() {
         updateNotification("$modeLabel • $activeDisplay")
 
         registerNetworkChangeCallback()
-        app.autoTestScheduler.startOrRestart(runImmediately = repo.autoPingConfig.value.testImmediatelyOnStart)
+        app.autoTestScheduler.startOrRestart(
+            runImmediately = repo.autoPingConfig.value.testImmediatelyOnStart || exactName == null
+        )
     }
 
     private suspend fun reloadRunningCore() {
@@ -255,11 +272,13 @@ class FlClashVpnService : VpnService() {
                 app.apiClient.closeAllConnections()
             }
             val actual = app.apiClient.getSelectedProxy(MihomoConfigGenerator.MAIN_GROUP_NAME)
-            app.processManager.appendLog("[CORE] Конфиг обновлён на лету (активный: ${actual ?: exactName ?: "-"})")
+            app.processManager.appendLog("[CORE] Config reloaded (active: ${actual ?: exactName ?: "-"})")
         }
     }
 
     private fun stopVpn() {
+        startJob?.cancel()
+        startJob = null
         val app = application as FlClashApp
         unregisterNetworkChangeCallback()
         app.autoTestScheduler.stop()
@@ -272,7 +291,7 @@ class FlClashVpnService : VpnService() {
             it.copy(
                 isConnected = false,
                 engineMode = CoreEngineMode.STOPPED,
-                statusMessage = "Отключено",
+                statusMessage = appStrings().statusDisconnected,
                 connectedAtElapsedMs = 0L,
                 traffic = TrafficStats()
             )
@@ -287,6 +306,7 @@ class FlClashVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        startJob?.cancel()
         unregisterNetworkChangeCallback()
         if (activeInstance === this) activeInstance = null
         serviceScope.cancel()
@@ -323,10 +343,10 @@ class FlClashVpnService : VpnService() {
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("KestrelTun")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentIntent(openPending)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Отключить", stopPending).build())
+            .addAction(Notification.Action.Builder(null, appStrings().disconnectAction, stopPending).build())
             .build()
     }
 

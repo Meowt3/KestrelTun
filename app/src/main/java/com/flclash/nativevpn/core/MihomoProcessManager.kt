@@ -15,7 +15,9 @@ class MihomoProcessManager(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var mihomoProcess: Process? = null
+    @Volatile private var isStopping: Boolean = false
     @Volatile var onCoreLogLine: ((String) -> Unit)? = null
+    @Volatile var onCoreExited: ((Int) -> Unit)? = null
 
     private val logBuffer = ArrayDeque<String>(64)
     private val _logs = MutableStateFlow<List<String>>(emptyList())
@@ -56,9 +58,10 @@ class MihomoProcessManager(private val context: Context) {
 
     fun startMihomo(yamlContent: String): Boolean {
         stopMihomo()
+        isStopping = false
         val binary = findMihomoBinary()
         if (binary == null) {
-            appendLog("[ERROR] Не найден libmihomo.so в nativeLibraryDir")
+            appendLog("[ERROR] libmihomo.so not found in nativeLibraryDir")
             return false
         }
         binary.setExecutable(true, false)
@@ -75,11 +78,11 @@ class MihomoProcessManager(private val context: Context) {
             val proc = pb.start()
             mihomoProcess = proc
             saveProcessPid(proc)
-            appendLog("[CORE] Запущен ${binary.name} (порт ${MihomoConfigGenerator.MIXED_PORT})")
+            appendLog("[CORE] Started ${binary.name} (port ${MihomoConfigGenerator.MIXED_PORT})")
             streamProcessLogs("mihomo", proc)
             true
         }.onFailure { err ->
-            appendLog("[ERROR] Ошибка запуска mihomo: ${err.message}")
+            appendLog("[ERROR] Failed to start mihomo: ${err.message}")
         }.getOrDefault(false)
     }
 
@@ -88,6 +91,7 @@ class MihomoProcessManager(private val context: Context) {
     }
 
     private fun stopMihomo() {
+        isStopping = true
         mihomoProcess?.let { proc ->
             runCatching {
                 proc.destroy()
@@ -96,7 +100,7 @@ class MihomoProcessManager(private val context: Context) {
                     proc.waitFor(200, TimeUnit.MILLISECONDS)
                 }
             }
-            appendLog("[CORE] Ядро mihomo остановлено")
+            appendLog("[CORE] mihomo core stopped")
         }
         mihomoProcess = null
         killSavedOrphanPid()
@@ -137,6 +141,10 @@ class MihomoProcessManager(private val context: Context) {
                         runCatching { onCoreLogLine?.invoke(line) }
                     }
                 }
+            }
+            val code = runCatching { proc.waitFor() }.getOrDefault(-1)
+            if (!isStopping && mihomoProcess === proc) {
+                runCatching { onCoreExited?.invoke(code) }
             }
         }
     }

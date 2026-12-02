@@ -193,4 +193,41 @@ class KestrelCoreTest {
         assertEquals(cell, FlClashVpnService.resolveEffectiveTransport(listOf(cell)))
         assertEquals(-1, FlClashVpnService.resolveEffectiveTransport(emptyList()))
     }
+
+    @Test
+    fun autoSwitchTolerance_preventsFlappingWithinThreshold() {
+        // Difference 5ms <= tolerance 10ms -> keep current
+        assertFalse(AutoTestScheduler.shouldSwitchWithTolerance("n1", 55, "n2", 50, 10))
+        // Difference 10ms <= tolerance 10ms -> keep current
+        assertFalse(AutoTestScheduler.shouldSwitchWithTolerance("n1", 60, "n2", 50, 10))
+        // Difference 15ms > tolerance 10ms -> switch
+        assertTrue(AutoTestScheduler.shouldSwitchWithTolerance("n1", 65, "n2", 50, 10))
+        // Current node timed out (null latency) -> switch
+        assertTrue(AutoTestScheduler.shouldSwitchWithTolerance("n1", null, "n2", 50, 10))
+        // No current node -> switch
+        assertTrue(AutoTestScheduler.shouldSwitchWithTolerance(null, null, "n2", 50, 10))
+    }
+
+    @Test
+    fun subscriptionParser_handlesStandardBase64Ipv6AndUnencodedFragments() {
+        val raw = "vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls&type=tcp#DE | Fast [1]\n" +
+            "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ=@[::1]:8443#IPv6 Node"
+        val b64 = java.util.Base64.getEncoder().encodeToString(raw.toByteArray(Charsets.UTF_8))
+        val parsed = com.flclash.nativevpn.data.SubscriptionParser.parse(b64, "sub1")
+        assertEquals(2, parsed.size)
+        assertEquals("DE | Fast [1]", parsed[0].name)
+        assertEquals("::1", parsed[1].server)
+        assertEquals(8443, parsed[1].port)
+    }
+
+    @Test
+    fun localization_supportsAllSixLanguages() {
+        val codes = com.flclash.nativevpn.i18n.AppLanguage.entries.map { it.code }
+        assertTrue(codes.containsAll(listOf("en", "ru", "zh", "es", "de", "tr")))
+        for (code in codes) {
+            val s = com.flclash.nativevpn.i18n.stringsFor(code)
+            assertEquals(code, s.languageCode)
+            assertTrue(s.onboardingTitle.isNotBlank())
+        }
+    }
 }

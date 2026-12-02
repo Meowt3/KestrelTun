@@ -13,6 +13,7 @@ import com.flclash.nativevpn.core.MihomoConfigGenerator
 import com.flclash.nativevpn.core.PingEngine
 import com.flclash.nativevpn.data.SettingsRepository
 import com.flclash.nativevpn.data.SubscriptionParser
+import com.flclash.nativevpn.i18n.stringsFor
 import com.flclash.nativevpn.model.ActiveConnectionItem
 import com.flclash.nativevpn.model.AutoPingConfig
 import com.flclash.nativevpn.model.CustomProxyGroup
@@ -28,8 +29,10 @@ import com.flclash.nativevpn.model.RoutingConfig
 import com.flclash.nativevpn.model.SplitTunnelConfig
 import com.flclash.nativevpn.model.SubscriptionProfile
 import com.flclash.nativevpn.model.ThemeConfig
+import com.flclash.nativevpn.model.TrafficStats
 import com.flclash.nativevpn.vpn.FlClashVpnService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +76,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val splitTunnelConfig = repository.splitTunnelConfig
     val themeConfig = repository.themeConfig
     val proxyViewConfig = repository.proxyViewConfig
+    val appLanguage = repository.appLanguage
+    val isLanguageOnboardingDone = repository.isLanguageOnboardingDone
     val pingStates = app.pingEngine.pingStates
     val isTestingPing = app.pingEngine.isTesting
     val pingCompleted = app.pingEngine.completedCount
@@ -99,9 +104,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _installedApps = MutableStateFlow<List<InstalledAppItem>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppItem>> = _installedApps.asStateFlow()
 
+    private val _sessionDownBytes = MutableStateFlow(0L)
+    val sessionDownBytes: StateFlow<Long> = _sessionDownBytes.asStateFlow()
+
+    private val _sessionUpBytes = MutableStateFlow(0L)
+    val sessionUpBytes: StateFlow<Long> = _sessionUpBytes.asStateFlow()
+
+    private var trafficCollectorJob: Job? = null
+
+    private fun s() = stringsFor(repository.appLanguage.value)
+
+    fun setAppLanguage(code: String) {
+        repository.setAppLanguage(code)
+    }
+
+    fun completeLanguageOnboarding(code: String) {
+        repository.completeLanguageOnboarding(code)
+    }
+
     init {
         if (routingConfig.value.autoUpdateSubscriptionsOnStart && didColdStartRefresh.compareAndSet(false, true)) {
             refreshAllSubscriptions(silent = true)
+        }
+        viewModelScope.launch {
+            runtimeState.collect { rt ->
+                if (!rt.isConnected) {
+                    trafficCollectorJob?.cancel()
+                    trafficCollectorJob = null
+                    _sessionDownBytes.value = 0L
+                    _sessionUpBytes.value = 0L
+                } else if (trafficCollectorJob == null || trafficCollectorJob?.isActive != true) {
+                    trafficCollectorJob = viewModelScope.launch {
+                        app.apiClient.observeTraffic().collect { stats ->
+                            _sessionDownBytes.value += stats.downloadBytesPerSec
+                            _sessionUpBytes.value += stats.uploadBytesPerSec
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -204,9 +244,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.getOrDefault(false)
 
             _uiMessage.value = if (saved) {
-                "Лог сохранён в Загрузки: $fileName"
+                String.format(s().msgLogsSaved, fileName)
             } else {
-                "Не удалось сохранить файл лога"
+                s().msgLogsSaveError
             }
         }
     }
@@ -238,7 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleSplitTunnel(enabled: Boolean) {
         repository.updateSplitTunnelConfig { it.copy(enabled = enabled) }
-        _uiMessage.value = if (enabled) "Разделение по приложениям включено (применится при переподключении)" else "Разделение по приложениям выключено"
+        _uiMessage.value = if (enabled) s().msgSplitEnabled else s().msgSplitDisabled
     }
 
     fun smartSelectRuApps() {
@@ -271,7 +311,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectedPackages = (current.selectedPackages + matched).distinct()
                 )
             }
-            _uiMessage.value = "Автовыбор локальных приложений: добавлено ${matched.size} прил. (переподключи VPN)"
+            _uiMessage.value = String.format(s().msgRuAppsAdded, matched.size)
         }
     }
 
@@ -288,7 +328,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(customProxyDomains = proxyList, customDirectDomains = directList)
         }
         triggerCoreReloadIfRunning()
-        _uiMessage.value = "Домены сохранены (VPN: ${proxyList.size}, Напрямую: ${directList.size})"
+        _uiMessage.value = String.format(s().msgDomainsSaved, proxyList.size, directList.size)
     }
 
     fun setOutboundMode(mode: OutboundMode) {
@@ -298,7 +338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val ok = app.apiClient.setOutboundMode(mode.name.lowercase())
                 if (ok) {
                     app.apiClient.closeAllConnections()
-                    app.processManager.appendLog("[MODE] Режим переключён на: ${mode.name}")
+                    app.processManager.appendLog("[MODE] Switched mode to: ${mode.name}")
                 } else {
                     triggerCoreReloadIfRunning()
                 }
@@ -319,14 +359,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 app.apiClient.selectProxy("GLOBAL", exactName)
                 if (!switched) {
-                    app.processManager.appendLog("[PROXY] selectProxy не сработал для '$exactName', перезагружаю конфиг...")
+                    app.processManager.appendLog("[PROXY] selectProxy failed for '$exactName', reloading config...")
                     triggerCoreReloadIfRunning()
                 } else {
                     if (autoPingConfig.value.closeConnectionsOnSwitch) {
                         app.apiClient.closeAllConnections()
                     }
                     val actual = app.apiClient.getSelectedProxy(MihomoConfigGenerator.MAIN_GROUP_NAME)
-                    app.processManager.appendLog("[PROXY] Переключено на: $exactName (в ядре: ${actual ?: "-"})")
+                    app.processManager.appendLog("[PROXY] Switched to: $exactName (core: ${actual ?: "-"})")
                 }
             }
         }
@@ -335,7 +375,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startLivePingTest() {
         val targetNodes = repository.resolveNodesForGroup(activeGroupId.value)
         if (targetNodes.isEmpty()) {
-            _uiMessage.value = "Нет серверов в активной группе"
+            _uiMessage.value = s().msgNoNodesInGroup
             return
         }
         val cfg = autoPingConfig.value
@@ -350,7 +390,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         selectNode(best.first)
                     }
                     app.autoTestScheduler.markSelected(best.first, best.second)
-                    _uiMessage.value = "Авто #1: ${best.first.name} (${best.second} мс)"
+                    _uiMessage.value = String.format(s().msgAutoFastest, best.first.name, best.second)
                 }
             }
         }
@@ -363,7 +403,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectFastestNow() {
         val best = app.autoTestScheduler.selectFastestFromCurrentResults()
         if (best != null) {
-            _uiMessage.value = "Переключено на ${best.first.name} (${best.second} мс)"
+            _uiMessage.value = String.format(s().msgSwitchedTo, best.first.name, best.second)
         } else {
             startLivePingTest()
         }
@@ -439,13 +479,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (runtimeState.value.isConnected && activeGroupId.value == group.id) {
             app.autoTestScheduler.startOrRestart(runImmediately = false)
         }
-        _uiMessage.value = "Группа «${group.name}» сохранена"
+        _uiMessage.value = String.format(s().msgGroupSaved, group.name)
     }
 
     fun deleteCustomGroup(groupId: String) {
         repository.saveCustomGroups(customGroups.value.filterNot { it.id == groupId })
         if (activeGroupId.value == groupId) {
-            repository.setActiveGroupId(SettingsRepository.GROUP_ALL_ID)
+            repository.setActiveGroupId(SettingsRepository.GROUP_AUTO_ID)
         }
         triggerCoreReloadIfRunning()
     }
@@ -461,12 +501,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val subId = UUID.randomUUID().toString()
                 val parsed = SubscriptionParser.parse(fetched.body, subId)
                 if (parsed.isEmpty()) {
-                    _uiMessage.value = "Подписка загружена, но серверы не распознаны"
+                    _uiMessage.value = s().msgSubNoNodes
                     return@onSuccess
                 }
                 val profile = SubscriptionProfile(
                     id = subId,
-                    name = name.ifBlank { "Подписка ${subscriptions.value.size + 1}" },
+                    name = name.ifBlank { "${s().dashSubscription} ${subscriptions.value.size + 1}" },
                     url = trimmedUrl,
                     lastUpdatedMillis = System.currentTimeMillis(),
                     nodeCount = parsed.size,
@@ -480,9 +520,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     repository.setSelectedNode(parsed.first())
                 }
                 triggerCoreReloadIfRunning()
-                _uiMessage.value = "Импортировано серверов: ${parsed.size}"
+                _uiMessage.value = String.format(s().msgSubImported, parsed.size)
             }.onFailure { err ->
-                _uiMessage.value = "Ошибка загрузки: ${err.message}"
+                _uiMessage.value = String.format(s().msgSubLoadError, err.message ?: "")
             }
         }
     }
@@ -490,7 +530,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshAllSubscriptions(silent: Boolean = false) {
         val httpProfiles = subscriptions.value.filter { it.url.startsWith("http", ignoreCase = true) }
         if (httpProfiles.isEmpty()) {
-            if (!silent) _uiMessage.value = "Нет URL-подписок для обновления"
+            if (!silent) _uiMessage.value = s().msgNoHttpSubs
             return
         }
         viewModelScope.launch {
@@ -527,19 +567,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (updatedCount > 0) {
                 triggerCoreReloadIfRunning()
                 if (!silent) {
-                    _uiMessage.value = "Подписка обновлена ($totalNodesCount серв.)"
+                    _uiMessage.value = String.format(s().msgSubsUpdated, totalNodesCount)
                 } else {
-                    app.processManager.appendLog("[SUB] Автообновление при запуске: $updatedCount подп., $totalNodesCount серв.")
+                    app.processManager.appendLog("[SUB] Auto-update on launch: $updatedCount subs, $totalNodesCount nodes")
                 }
             } else if (!silent) {
-                _uiMessage.value = "Не удалось обновить подписку"
+                _uiMessage.value = s().msgSubsUpdateFailed
             }
         }
     }
 
     fun refreshSubscription(profile: SubscriptionProfile) {
         if (!profile.url.startsWith("http", ignoreCase = true)) {
-            _uiMessage.value = "Локальный импорт нельзя обновить по URL"
+            _uiMessage.value = s().msgLocalImportNoRefresh
             return
         }
         viewModelScope.launch {
@@ -549,7 +589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { fetched ->
                 val parsed = SubscriptionParser.parse(fetched.body, profile.id)
                 if (parsed.isEmpty()) {
-                    _uiMessage.value = "Не удалось распознать серверы при обновлении"
+                    _uiMessage.value = s().msgSubNoNodes
                     return@onSuccess
                 }
                 val otherNodes = allNodes.value.filterNot { it.subscriptionId == profile.id }
@@ -566,18 +606,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     subscriptions.value.map { if (it.id == profile.id) updatedProfile else it }
                 )
                 triggerCoreReloadIfRunning()
-                _uiMessage.value = "Обновлено «${profile.name}»: ${parsed.size} серверов"
+                _uiMessage.value = String.format(s().msgSubRefreshed, profile.name, parsed.size)
             }.onFailure { err ->
-                _uiMessage.value = "Ошибка обновления: ${err.message}"
+                _uiMessage.value = String.format(s().msgSubRefreshError, err.message ?: "")
             }
         }
     }
 
-    fun importRawText(rawText: String, sourceName: String = "Ручной импорт") {
+    fun importRawText(rawText: String, sourceName: String = "Manual") {
         val subId = UUID.randomUUID().toString()
         val parsed = SubscriptionParser.parse(rawText, subId)
         if (parsed.isEmpty()) {
-            _uiMessage.value = "Не найдено валидных ссылок или Clash YAML"
+            _uiMessage.value = s().msgInvalidRawImport
             return
         }
         val profile = SubscriptionProfile(
@@ -593,12 +633,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.setSelectedNode(parsed.first())
         }
         triggerCoreReloadIfRunning()
-        _uiMessage.value = "Добавлено серверов: ${parsed.size}"
+        _uiMessage.value = String.format(s().msgNodesAdded, parsed.size)
     }
 
     fun deleteSubscription(subscriptionId: String) {
         repository.saveSubscriptions(subscriptions.value.filterNot { it.id == subscriptionId })
-        repository.saveNodes(allNodes.value.filterNot { it.subscriptionId == subscriptionId })
+        val remaining = allNodes.value.filterNot { it.subscriptionId == subscriptionId }
+        repository.saveNodes(remaining)
+        val curId = selectedNodeId.value
+        if (curId != null && remaining.none { it.id == curId }) {
+            val fallback = remaining.firstOrNull()
+            if (fallback != null) {
+                repository.setSelectedNode(fallback)
+                FlClashVpnService.updateActiveNode(fallback.name)
+            } else {
+                repository.clearSelectedNode()
+            }
+        }
         triggerCoreReloadIfRunning()
     }
 
@@ -612,7 +663,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.apiClient.closeAllConnections()
             _connections.value = emptyList()
-            _uiMessage.value = "Все активные соединения сброшены"
+            _uiMessage.value = s().msgConnsClosed
         }
     }
 
@@ -633,7 +684,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val checkClient = clientBuilder.build()
 
-                var ip = "Не определено"
+                var ip = s().msgUnknownIp
                 var country = ""
                 val ipEndpoints = listOf(
                     "https://api.ip.sb/geoip" to ("ip" to "country"),
@@ -659,7 +710,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 var geminiOk = false
-                var geminiDetail = "Нет ответа"
+                var geminiDetail = s().msgNoResponse
                 runCatching {
                     val req = Request.Builder().url("https://gemini.google.com/").get().build()
                     checkClient.newCall(req).execute().use { resp ->
@@ -667,7 +718,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         geminiDetail = "HTTP ${resp.code}"
                     }
                 }.onFailure { err ->
-                    geminiDetail = err.message?.take(40) ?: "Ошибка сети"
+                    geminiDetail = err.message?.take(40) ?: s().msgNetError
                 }
 
                 NetworkCheckResult(

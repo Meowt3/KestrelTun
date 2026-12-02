@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.flclash.nativevpn.i18n.AppStrings
+import com.flclash.nativevpn.i18n.stringsFor
 import com.flclash.nativevpn.model.PingState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -107,14 +109,14 @@ fun formatBytesPerSec(bytes: Long): String {
     return String.format(Locale.US, "%.1f MB/s", mb)
 }
 
-fun formatBytes(bytes: Long): String {
+fun formatBytes(bytes: Long, strings: AppStrings = stringsFor("en")): String {
     if (bytes <= 0L) return "0 B"
     val kb = bytes / 1024.0
-    if (kb < 1024.0) return String.format(Locale.US, "%.0f КБ", kb)
+    if (kb < 1024.0) return String.format(Locale.US, "%.0f %s", kb, strings.unitKb)
     val mb = kb / 1024.0
-    if (mb < 1024.0) return String.format(Locale.US, "%.1f МБ", mb)
+    if (mb < 1024.0) return String.format(Locale.US, "%.1f %s", mb, strings.unitMb)
     val gb = mb / 1024.0
-    return String.format(Locale.US, "%.2f ГБ", gb)
+    return String.format(Locale.US, "%.2f %s", gb, strings.unitGb)
 }
 
 fun formatDuration(totalSeconds: Long): String {
@@ -125,15 +127,15 @@ fun formatDuration(totalSeconds: Long): String {
     return String.format(Locale.US, "%02d:%02d:%02d", h, m, sec)
 }
 
-fun formatExpireDate(epochSeconds: Long): String {
+fun formatExpireDate(epochSeconds: Long, languageCode: String = "en"): String {
     if (epochSeconds <= 0L) return ""
-    val fmt = SimpleDateFormat("d MMM", Locale("ru"))
+    val fmt = SimpleDateFormat("d MMM", Locale.forLanguageTag(languageCode))
     return fmt.format(Date(epochSeconds * 1000L))
 }
 
-fun formatDaysRemaining(epochSeconds: Long): String {
+fun formatDaysRemaining(epochSeconds: Long, strings: AppStrings = stringsFor("en")): String {
     if (epochSeconds <= 0L) return ""
     val diffSec = epochSeconds - (System.currentTimeMillis() / 1000L)
     val days = (diffSec / 86400L).coerceAtLeast(0L)
-    return "$days дн."
+    return "$days ${strings.unitDaysShort}"
 }

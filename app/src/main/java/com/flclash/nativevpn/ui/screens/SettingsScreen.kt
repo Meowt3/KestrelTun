@@ -105,6 +105,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Language
+import com.flclash.nativevpn.i18n.AppLanguage
+import com.flclash.nativevpn.i18n.LocalAppStrings
 import com.flclash.nativevpn.model.AppThemeMode
 import com.flclash.nativevpn.model.AppThemePalette
 import com.flclash.nativevpn.model.GeminiBypassMode
@@ -143,7 +150,8 @@ private fun SettingsIconBadge(icon: ImageVector, active: Boolean = true) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(viewModel: MainViewModel) {
-    var settingsTab by remember { mutableIntStateOf(0) } // 0 = Маршруты, 1 = Приложения, 2 = Авто, 3 = Тема
+    val s = LocalAppStrings.current
+    var settingsTab by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -152,7 +160,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // M3 Expressive Sliding-Pill Sub-Tab Switcher
-        val subTabs = remember { listOf("Маршруты", "Прил.", "Авто", "Тема") }
+        val subTabs = remember(s) { listOf(s.setTabRoutes, s.setTabApps, s.setTabAuto, s.setTabTheme) }
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -239,6 +247,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RoutesSettingsTab(viewModel: MainViewModel) {
+    val s = LocalAppStrings.current
     val routing by viewModel.routingConfig.collectAsState()
     val connections by viewModel.connections.collectAsState()
     var showRuDnsField by remember { mutableStateOf(false) }
@@ -267,8 +276,8 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                 ) {
                     SettingsIconBadge(Icons.Rounded.Block, routing.adBlockEnabled)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Блокировка рекламы", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Скрывает баннеры и трекеры", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(s.setAdBlockTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(s.setAdBlockSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = routing.adBlockEnabled, onCheckedChange = viewModel::toggleAdBlock)
                 }
@@ -276,8 +285,8 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         SettingSwitchRow(
-                            title = "Расширенные базы (.mrs)",
-                            subtitle = "Полные списки фильтров MetaCubeX",
+                            title = s.setRuleProvidersTitle,
+                            subtitle = s.setRuleProvidersSub,
                             checked = routing.useRuleProviders,
                             onCheckedChange = { enabled -> viewModel.updateRoutingFields { it.copy(useRuleProviders = enabled) } }
                         )
@@ -301,8 +310,8 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                 ) {
                     SettingsIconBadge(Icons.Rounded.AutoAwesome, routing.geminiBypassEnabled)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Выделенный DNS (DoH)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Маршрутизация защищённых DoH-запросов", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(s.setDedicatedDnsTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(s.setDedicatedDnsSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = routing.geminiBypassEnabled, onCheckedChange = viewModel::toggleGeminiBypass)
                 }
@@ -312,19 +321,19 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                             FilterChip(
                                 selected = routing.geminiBypassMode == GeminiBypassMode.PROXY_DOH,
                                 onClick = { viewModel.setGeminiBypassMode(GeminiBypassMode.PROXY_DOH) },
-                                label = { Text("Через VPN (рек.)") }
+                                label = { Text(s.setViaVpnRec) }
                             )
                             FilterChip(
                                 selected = routing.geminiBypassMode == GeminiBypassMode.CUSTOM_DNS,
                                 onClick = { viewModel.setGeminiBypassMode(GeminiBypassMode.CUSTOM_DNS) },
-                                label = { Text("Свой DNS") }
+                                label = { Text(s.setCustomDns) }
                             )
                         }
                         if (routing.geminiBypassMode == GeminiBypassMode.CUSTOM_DNS) {
                             OutlinedTextField(
                                 value = routing.geminiCustomDns,
                                 onValueChange = { dns -> viewModel.updateRoutingFields { it.copy(geminiCustomDns = dns) } },
-                                label = { Text("Адрес DNS / DoH") },
+                                label = { Text(s.setDnsAddressLabel) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -350,8 +359,8 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                 ) {
                     SettingsIconBadge(Icons.Rounded.Public, routing.ruBypassEnabled)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Локальные домены (DIRECT)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Локальные зоны (.ru / .рф) напрямую", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(s.setLocalDomainsTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(s.setLocalDomainsSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = routing.ruBypassEnabled, onCheckedChange = viewModel::toggleRuBypass)
                 }
@@ -365,14 +374,14 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Прямой DNS: ${routing.directDns}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(String.format(s.setDirectDnsCurrent, routing.directDns), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Icon(if (showRuDnsField) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     AnimatedVisibility(visible = showRuDnsField) {
                         OutlinedTextField(
                             value = routing.directDns,
                             onValueChange = { dns -> viewModel.updateRoutingFields { it.copy(directDns = dns) } },
-                            label = { Text("DNS для прямых сайтов") },
+                            label = { Text(s.setDirectDnsLabel) },
                             singleLine = true,
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -403,10 +412,10 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                 ) {
                     SettingsIconBadge(Icons.Rounded.Dns, totalCustom > 0)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Свои правила для сайтов", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(s.setCustomDomainsTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (totalCustom > 0) "Добавлено доменов: $totalCustom"
-                            else "Сайты всегда через VPN или напрямую",
+                            if (totalCustom > 0) "$totalCustom"
+                            else s.setCustomDomainsSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -418,7 +427,7 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                         OutlinedTextField(
                             value = proxyText,
                             onValueChange = { proxyText = it },
-                            label = { Text("Всегда через VPN") },
+                            label = { Text(s.setCustomProxyLabel) },
                             placeholder = { Text("youtube.com, openai.com") },
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -426,7 +435,7 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                         OutlinedTextField(
                             value = directText,
                             onValueChange = { directText = it },
-                            label = { Text("Всегда напрямую") },
+                            label = { Text(s.setCustomDirectLabel) },
                             placeholder = { Text("sberbank.ru, gosuslugi.ru") },
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -436,7 +445,7 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Сохранить правила", fontWeight = FontWeight.SemiBold)
+                            Text(s.setSaveDomains, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -458,7 +467,7 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
             ) {
                 Icon(Icons.Rounded.Lan, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Соединения", maxLines = 1)
+                Text(s.setActiveConnections, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
                 onClick = { showYamlSheet = true },
@@ -491,21 +500,21 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Активные соединения (${connections.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    IconButton(onClick = { showConnectionsSheet = false }) { Icon(Icons.Rounded.Close, contentDescription = "Закрыть") }
+                    Text("${s.setActiveConnections} (${connections.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    IconButton(onClick = { showConnectionsSheet = false }) { Icon(Icons.Rounded.Close, contentDescription = s.proxiesClose) }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { viewModel.refreshConnections() }, shape = RoundedCornerShape(999.dp), modifier = Modifier.weight(1f)) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Обновить")
+                        Text(s.setRefreshConns)
                     }
                     OutlinedButton(onClick = { viewModel.closeConnectionsNow() }, shape = RoundedCornerShape(999.dp), modifier = Modifier.weight(1f)) {
-                        Text("Сбросить все")
+                        Text(s.setCloseAllConns)
                     }
                 }
                 if (connections.isEmpty()) {
-                    Text("Активных соединений нет (или VPN отключён).", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+                    Text(s.setNoActiveConns, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                         items(connections, key = { it.id }) { conn ->
@@ -515,7 +524,7 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
                                         Text(conn.host, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${conn.network} • ${conn.chain}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    Text("↓${formatBytes(conn.downloadBytes)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("↓${formatBytes(conn.downloadBytes, s)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -544,7 +553,7 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("config.yaml (mihomo)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    IconButton(onClick = { showYamlSheet = false }) { Icon(Icons.Rounded.Close, contentDescription = "Закрыть") }
+                    IconButton(onClick = { showYamlSheet = false }) { Icon(Icons.Rounded.Close, contentDescription = s.proxiesClose) }
                 }
                 Column(
                     modifier = Modifier
@@ -564,6 +573,7 @@ private fun RoutesSettingsTab(viewModel: MainViewModel) {
 
 @Composable
 private fun AppsSettingsTab(viewModel: MainViewModel) {
+    val s = LocalAppStrings.current
     val splitTunnel by viewModel.splitTunnelConfig.collectAsState()
     val installedApps by viewModel.installedApps.collectAsState()
     var search by remember { mutableStateOf("") }
@@ -589,10 +599,10 @@ private fun AppsSettingsTab(viewModel: MainViewModel) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SettingsIconBadge(Icons.Rounded.Apps, splitTunnel.enabled)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Разделение по приложениям", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(s.setSplitTunnelTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (splitTunnel.enabled) "Выбрано: ${splitTunnel.selectedPackages.size} (${if (splitTunnel.bypassSelected) "напрямую" else "через прокси"})"
-                            else "Настройте приложения для прямого маршрута",
+                            if (splitTunnel.enabled) "${splitTunnel.selectedPackages.size} ${s.dashAppsCount}"
+                            else s.setSplitTunnelSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -606,7 +616,7 @@ private fun AppsSettingsTab(viewModel: MainViewModel) {
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Автовыбор локальных приложений", fontWeight = FontWeight.SemiBold)
+                    Text(s.setSmartRuApps, fontWeight = FontWeight.SemiBold)
                 }
 
                 if (splitTunnel.enabled) {
@@ -614,13 +624,13 @@ private fun AppsSettingsTab(viewModel: MainViewModel) {
                         FilterChip(
                             selected = splitTunnel.bypassSelected,
                             onClick = { viewModel.updateSplitTunnel { it.copy(bypassSelected = true) } },
-                            label = { Text("Напрямую (DIRECT)") },
+                            label = { Text(s.setBypassSelected, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = !splitTunnel.bypassSelected,
                             onClick = { viewModel.updateSplitTunnel { it.copy(bypassSelected = false) } },
-                            label = { Text("Только выбранные") },
+                            label = { Text(s.setProxyOnlySelected, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -632,11 +642,11 @@ private fun AppsSettingsTab(viewModel: MainViewModel) {
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                placeholder = { Text("Поиск приложения...") },
+                placeholder = { Text(s.setSearchApps) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (search.isNotEmpty()) {
-                        IconButton(onClick = { search = "" }) { Icon(Icons.Rounded.Close, contentDescription = "Очистить") }
+                        IconButton(onClick = { search = "" }) { Icon(Icons.Rounded.Close, contentDescription = s.proxiesClear) }
                     }
                 },
                 singleLine = true,
@@ -683,13 +693,21 @@ private fun AppsSettingsTab(viewModel: MainViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AutoSettingsTab(viewModel: MainViewModel) {
+    val s = LocalAppStrings.current
     val autoPing by viewModel.autoPingConfig.collectAsState()
     val customGroups by viewModel.customGroups.collectAsState()
     val logs by viewModel.logs.collectAsState()
     var showAdvancedAuto by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    LaunchedEffect(Unit) { viewModel.refreshLogs() }
+    val powerManager = remember(context) { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+    var ignoringBatteryOpt by remember {
+        mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true)
+    }
+    LaunchedEffect(Unit) {
+        viewModel.refreshLogs()
+        ignoringBatteryOpt = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
 
     Column(
         modifier = Modifier
@@ -697,6 +715,50 @@ private fun AutoSettingsTab(viewModel: MainViewModel) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Battery Optimization Card for reliable background "press once & forget" failover
+        Card(
+            shape = RoundedCornerShape(28.dp),
+            border = cardBorderStroke(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SettingsIconBadge(Icons.Rounded.BatterySaver, ignoringBatteryOpt)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(s.setBatteryOptTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (ignoringBatteryOpt) s.setBatteryOptGranted else s.setBatteryOptNeeded,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (!ignoringBatteryOpt) {
+                    FilledTonalButton(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                context.startActivity(intent)
+                            }
+                            ignoringBatteryOpt = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(s.setBatteryOptBtn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
         Card(
             shape = RoundedCornerShape(28.dp),
             border = cardBorderStroke(),
@@ -707,52 +769,36 @@ private fun AutoSettingsTab(viewModel: MainViewModel) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SettingsIconBadge(Icons.Rounded.Bolt, autoPing.enabled)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Автотуннелинг", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Автоматически выбирает самый быстрый сервер", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(s.proxiesAuto, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(s.setAutoRecoverSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = autoPing.enabled, onCheckedChange = { checked -> viewModel.updateAutoPing { it.copy(enabled = checked) } })
                 }
 
                 if (autoPing.enabled) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    Text("Откуда выбирать сервер", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = autoPing.autoModeGroupId == null,
-                            onClick = { viewModel.updateAutoPing { it.copy(autoModeGroupId = null) } },
-                            label = { Text("Активная вкладка") }
-                        )
-                        customGroups.forEach { group ->
-                            FilterChip(
-                                selected = autoPing.autoModeGroupId == group.id,
-                                onClick = { viewModel.updateAutoPing { it.copy(autoModeGroupId = group.id) } },
-                                label = { Text(group.name) }
-                            )
-                        }
-                    }
-
-                    Text("Интервал проверки", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(String.format(s.setIntervalLabel, autoPing.intervalMinutes), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(5, 10, 15, 30, 60).forEach { minutes ->
                             FilterChip(
                                 selected = autoPing.intervalMinutes == minutes,
                                 onClick = { viewModel.updateAutoPing { it.copy(intervalMinutes = minutes) } },
-                                label = { Text("$minutes мин") }
+                                label = { Text("$minutes ${s.unitMin}") }
                             )
                         }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     SettingSwitchRow(
-                        title = "Автопроверка при обрыве",
-                        subtitle = "Переключает сервер при зависании или смене сети",
+                        title = s.setAutoRecoverTitle,
+                        subtitle = s.setAutoRecoverSub,
                         checked = autoPing.autoRecoverOnDrop,
                         onCheckedChange = { checked -> viewModel.updateAutoPing { it.copy(autoRecoverOnDrop = checked) } }
                     )
                 }
 
                 TextButton(onClick = { showAdvancedAuto = !showAdvancedAuto }, modifier = Modifier.align(Alignment.End)) {
-                    Text(if (showAdvancedAuto) "Скрыть тонкие настройки" else "Тонкие настройки пинга и батареи")
+                    Text(if (showAdvancedAuto) "−" else "+")
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(if (showAdvancedAuto) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -760,35 +806,35 @@ private fun AutoSettingsTab(viewModel: MainViewModel) {
                 AnimatedVisibility(visible = showAdvancedAuto) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SettingSwitchRow(
-                            title = "Пауза при выключенном экране",
-                            subtitle = "Экономит батарею в режиме ожидания",
+                            title = s.setPauseScreenOff,
+                            subtitle = s.setPauseScreenOffSub,
                             checked = autoPing.pauseWhenScreenOff,
                             onCheckedChange = { checked -> viewModel.updateAutoPing { it.copy(pauseWhenScreenOff = checked) } }
                         )
                         SettingSwitchRow(
-                            title = "Сначала проверять текущий сервер",
-                            subtitle = "Если он быстрый — пропускает полный перебор",
+                            title = s.setSmartCheckFirst,
+                            subtitle = s.setSmartCheckFirstSub,
                             checked = autoPing.smartCheckCurrentFirst,
                             onCheckedChange = { checked -> viewModel.updateAutoPing { it.copy(smartCheckCurrentFirst = checked) } }
                         )
                         SettingSwitchRow(
-                            title = "Сортировать во время пинга",
-                            subtitle = "Поднимает быстрые серверы наверх в реальном времени",
+                            title = s.setSortLive,
+                            subtitle = null,
                             checked = autoPing.sortLiveDuringTest,
                             onCheckedChange = { checked -> viewModel.updateAutoPing { it.copy(sortLiveDuringTest = checked) } }
                         )
                         SettingSwitchRow(
-                            title = "Сброс соединений при смене сервера",
-                            subtitle = "Мгновенно переводит открытые приложения",
+                            title = s.setCloseConnsOnSwitch,
+                            subtitle = null,
                             checked = autoPing.closeConnectionsOnSwitch,
                             onCheckedChange = { checked -> viewModel.updateAutoPing { it.copy(closeConnectionsOnSwitch = checked) } }
                         )
-                        Text("Порог переключения: ${autoPing.toleranceMs} мс", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(String.format(s.setToleranceLabel, autoPing.toleranceMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Slider(value = autoPing.toleranceMs.toFloat(), onValueChange = { v -> viewModel.updateAutoPing { it.copy(toleranceMs = v.roundToInt()) } }, valueRange = 10f..150f)
                         OutlinedTextField(
                             value = autoPing.testUrl,
                             onValueChange = { url -> viewModel.updateAutoPing { it.copy(testUrl = url) } },
-                            label = { Text("URL проверки задержки (HTTPS 204)") },
+                            label = { Text(s.setTestUrlLabel) },
                             singleLine = true,
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -808,7 +854,7 @@ private fun AutoSettingsTab(viewModel: MainViewModel) {
         ) {
             Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Журнал ядра mihomo (${logs.size})")
+            Text("${s.setCoreLogsTitle} (${logs.size})")
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -831,17 +877,17 @@ private fun AutoSettingsTab(viewModel: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Журнал ядра mihomo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(s.setCoreLogsTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { viewModel.clearLogs() }) { Text("Очистить") }
-                        IconButton(onClick = { showLogsDialog = false }) { Icon(Icons.Rounded.Close, contentDescription = "Закрыть") }
+                        TextButton(onClick = { viewModel.clearLogs() }) { Text(s.setClearLogs) }
+                        IconButton(onClick = { showLogsDialog = false }) { Icon(Icons.Rounded.Close, contentDescription = s.proxiesClose) }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { viewModel.downloadLogsToDevice() }, shape = RoundedCornerShape(999.dp), modifier = Modifier.weight(1f)) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Скачать", maxLines = 1)
+                        Text(s.setDownloadLogs, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
@@ -851,14 +897,14 @@ private fun AutoSettingsTab(viewModel: MainViewModel) {
                                 putExtra(Intent.EXTRA_SUBJECT, "KestrelTun mihomo log")
                                 putExtra(Intent.EXTRA_TEXT, text)
                             }
-                            runCatching { context.startActivity(Intent.createChooser(sendIntent, "Отправить лог")) }
+                            runCatching { context.startActivity(Intent.createChooser(sendIntent, "KestrelTun Log")) }
                         },
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Поделиться", maxLines = 1)
+                        Text("Share", maxLines = 1)
                     }
                 }
                 Column(
@@ -871,7 +917,7 @@ private fun AutoSettingsTab(viewModel: MainViewModel) {
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = if (logs.isEmpty()) "Логов пока нет." else logs.takeLast(120).joinToString("\n"),
+                        text = if (logs.isEmpty()) s.setNoLogsYet else logs.takeLast(120).joinToString("\n"),
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -884,7 +930,9 @@ private fun AutoSettingsTab(viewModel: MainViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThemeSettingsTab(viewModel: MainViewModel) {
+    val s = LocalAppStrings.current
     val themeConfig by viewModel.themeConfig.collectAsState()
+    val appLanguage by viewModel.appLanguage.collectAsState()
 
     val swatches = remember {
         listOf(
@@ -906,6 +954,35 @@ private fun ThemeSettingsTab(viewModel: MainViewModel) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Language Selector Card
+        Card(
+            shape = RoundedCornerShape(28.dp),
+            border = cardBorderStroke(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsIconBadge(Icons.Rounded.Language, true)
+                    Column {
+                        Text(s.setLanguageTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(s.setLanguageSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppLanguage.entries.forEach { lang ->
+                        FilterChip(
+                            selected = lang.code == appLanguage,
+                            onClick = { viewModel.setAppLanguage(lang.code) },
+                            label = { Text("${lang.flag} ${lang.nativeName}") }
+                        )
+                    }
+                }
+            }
+        }
+
         // Theme Mode Card
         Card(
             shape = RoundedCornerShape(28.dp),
@@ -915,17 +992,17 @@ private fun ThemeSettingsTab(viewModel: MainViewModel) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsIconBadge(Icons.Rounded.Palette, true)
-                    Text("Режим темы", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(s.setThemeModeTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        AppThemeMode.SYSTEM to "Системная",
-                        AppThemeMode.LIGHT to "Светлая",
-                        AppThemeMode.DARK to "Тёмная",
-                        AppThemeMode.AMOLED to "AMOLED"
+                        AppThemeMode.SYSTEM to s.themeSystem,
+                        AppThemeMode.LIGHT to s.themeLight,
+                        AppThemeMode.DARK to s.themeDark,
+                        AppThemeMode.AMOLED to s.themeAmoled
                     ).forEach { (mode, label) ->
                         FilterChip(
                             selected = themeConfig.mode == mode,
@@ -944,7 +1021,7 @@ private fun ThemeSettingsTab(viewModel: MainViewModel) {
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Цветовые гаммы", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(s.setPaletteTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
 
                 // 2 clean rows of pastel circles
                 val rows = swatches.chunked(5)
@@ -988,7 +1065,7 @@ private fun ThemeSettingsTab(viewModel: MainViewModel) {
                                 if (selected) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Выбрано",
+                                        contentDescription = null,
                                         tint = Color(0xFF13171F),
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -1017,7 +1094,7 @@ private fun ThemeSettingsTab(viewModel: MainViewModel) {
         ) {
             Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("О приложении и лицензии")
+            Text(s.setAboutTitle)
         }
 
         if (showAboutSheet) {
@@ -1041,25 +1118,24 @@ private fun ThemeSettingsTab(viewModel: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("KestrelTun v1.2.0", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            Text("Лицензия: GNU GPL-3.0", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text("KestrelTun", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text("GNU GPL-3.0", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(onClick = { showAboutSheet = false }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
+                            Icon(Icons.Rounded.Close, contentDescription = s.proxiesClose)
                         }
                     }
 
                     Text(
-                        text = "Открытый сетевой и прокси-клиент без встроенных серверов, рекламы и телеметрии. Все конфигурации и данные хранятся локально на устройстве. Пользователь самостоятельно отвечает за используемые настройки и соблюдение применимого законодательства.",
+                        text = s.setAboutSub,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-                    Text("Используемые открытые компоненты:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = "• MetaCubeX/mihomo (GPL-3.0)\n• heiher/hev-socks5-tunnel (MIT)\n• AndroidX, Jetpack Compose, OkHttp, SnakeYAML (Apache-2.0)\n• Интерфейс вдохновлён FlClash и FlClashX (GPL-3.0)",
+                        text = "• MetaCubeX/mihomo (GPL-3.0)\n• heiher/hev-socks5-tunnel (MIT)\n• AndroidX, Jetpack Compose, OkHttp, SnakeYAML (Apache-2.0)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1075,7 +1151,7 @@ private fun ThemeSettingsTab(viewModel: MainViewModel) {
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Исходный код на GitHub", fontWeight = FontWeight.SemiBold)
+                        Text("GitHub", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

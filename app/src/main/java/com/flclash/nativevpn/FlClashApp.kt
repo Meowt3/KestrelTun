@@ -38,7 +38,7 @@ class FlClashApp : Application() {
             apiClient = apiClient,
             onAutoSelected = { node, latencyMs ->
                 FlClashVpnService.updateActiveNode(node.name)
-                processManager.appendLog("[AUTO] Выбран быстрейший сервер: ${node.name} (${latencyMs} ms)")
+                processManager.appendLog("[AUTO] Selected fastest server: ${node.name} (${latencyMs} ms)")
             },
             onStatusLog = { line ->
                 processManager.appendLog(line)
@@ -46,6 +46,15 @@ class FlClashApp : Application() {
         )
         processManager.onCoreLogLine = { line ->
             autoTestScheduler.onCoreLogLine(line)
+        }
+        processManager.onCoreExited = { exitCode ->
+            if (FlClashVpnService.runtimeState.value.isConnected) {
+                processManager.appendLog("[CORE] mihomo exited unexpectedly (code=$exitCode), restarting...")
+                val restartIntent = android.content.Intent(this, FlClashVpnService::class.java).apply {
+                    action = FlClashVpnService.ACTION_START
+                }
+                runCatching { startForegroundService(restartIntent) }
+            }
         }
 
         FlClashVpnService.updateBinaryAvailability(

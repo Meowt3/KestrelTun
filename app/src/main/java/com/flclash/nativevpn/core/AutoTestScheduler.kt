@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.TrafficStats
 import android.os.PowerManager
 import com.flclash.nativevpn.data.SettingsRepository
+import com.flclash.nativevpn.i18n.stringsFor
 import com.flclash.nativevpn.model.PingState
 import com.flclash.nativevpn.model.ProxyNode
 import com.flclash.nativevpn.vpn.FlClashVpnService
@@ -22,6 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 class AutoTestScheduler(
@@ -40,6 +42,7 @@ class AutoTestScheduler(
     private val manualSelectionVersion = AtomicInteger(0)
 
     private val proxyErrorTimestamps = ArrayDeque<Long>()
+    private val failedNodeCooldownUntilMs = ConcurrentHashMap<String, Long>()
 
     @Volatile
     private var lastEmergencyScanMillis: Long = 0L
@@ -56,8 +59,10 @@ class AutoTestScheduler(
     private val _lastAutoRunMillis = MutableStateFlow(0L)
     val lastAutoRunMillis: StateFlow<Long> = _lastAutoRunMillis.asStateFlow()
 
-    private val _lastStatusText = MutableStateFlow("Ожидание")
+    private val _lastStatusText = MutableStateFlow(stringsFor(repository.appLanguage.value).autoStatusIdle)
     val lastStatusText: StateFlow<String> = _lastStatusText.asStateFlow()
+
+    private fun s() = stringsFor(repository.appLanguage.value)
 
     fun notifyManualSelection() {
         manualSelectionVersion.incrementAndGet()
@@ -78,7 +83,7 @@ class AutoTestScheduler(
     /**
      * Zero-traffic reactive drop detector fed directly by mihomo stdout lines.
      * Detects bursts of real PROXY dial errors (>= 3 within 15s) even when RU Bypass (DIRECT)
-     * keeps OS TrafficStats RX counters non-zero.
+     * keeps OS TrafficStats RX counters non-zero, and even when screen is off.
      */
     fun onCoreLogLine(line: String) {
         if (!isProxyDialError(line)) return
@@ -87,7 +92,6 @@ class AutoTestScheduler(
         if (!FlClashVpnService.runtimeState.value.isConnected) return
         if (pingEngine.isTesting.value) return
         if (!repository.isGroupAuto(repository.activeGroupId.value)) return
-        if (cfg.pauseWhenScreenOff && !isScreenInteractive()) return
 
         val nowMs = System.currentTimeMillis()
         if (isWithinSwitchGracePeriod(lastNodeSwitchMillis, nowMs)) return
@@ -100,7 +104,7 @@ class AutoTestScheduler(
         if (triggered) {
             scope.launch {
                 verifyAndRecoverIfNodeDead(
-                    reason = "ошибки прокси в ядре",
+                    reason = "core proxy errors",
                     requiredStrikes = CORE_ERROR_STRIKES,
                     bypassCooldown = false
                 )
@@ -116,7 +120,7 @@ class AutoTestScheduler(
         val activeGroupId = repository.activeGroupId.value
         val isAutoGroup = repository.isGroupAuto(activeGroupId)
         if (!isAutoGroup) {
-            _lastStatusText.value = "Ручной режим"
+            _lastStatusText.value = s().autoStatusManual
             return
         }
 
@@ -145,7 +149,7 @@ class AutoTestScheduler(
 
                 val isScreenOn = isScreenInteractive()
                 if (currentCfg.pauseWhenScreenOff && !isScreenOn) {
-                    _lastStatusText.value = "Пауза (экран выключен)"
+                    _lastStatusText.value = s().autoStatusPausedScreenOff
                     continue
                 }
 
@@ -285,19 +289,20 @@ class AutoTestScheduler(
                     }
                 }
                 if (failures < requiredStrikes) return
+                failedNodeCooldownUntilMs[currentNode.id] = System.currentTimeMillis() + FAILED_NODE_COOLDOWN_MS
             }
 
             // Confirmed dead while underlying network is validated -> run verified recovery with top-3 fallback & bounded rescans
             lastEmergencyScanMillis = System.currentTimeMillis()
-            onStatusLog("[AUTO] Подтверждён обрыв узла ($reason, $requiredStrikes/$requiredStrikes) — запуск восстановления")
+            onStatusLog("[AUTO] Node drop confirmed ($reason, $requiredStrikes/$requiredStrikes) — starting recovery")
             runVerifiedRecoveryLoop(startManualVer)
         }
     }
 
     /**
      * Two-stage verified recovery:
-     * 1) Runs full group scan, then verifies top-3 ranked candidates in-place (1.5s settle + real delay check)
-     *    without re-running a heavy full scan.
+     * 1) Runs full group scan, then pre-verifies top-3 non-penalized candidates BEFORE switching
+     *    live VPN traffic (zero dead-node settle delay).
      * 2) Only if none of top-3 responds (or 0 alive), checks underlying Wi-Fi/mobile network and retries
      *    up to MAX_RECOVERY_RESCANS (2) with backoff (10s -> 25s), then enters 2-minute cooldown.
      */
@@ -306,8 +311,8 @@ class AutoTestScheduler(
         for (attempt in 0 until totalAttempts) {
             if (shouldAbortRecovery(startManualVer)) return
             if (!hasUnderlyingInternet()) {
-                _lastStatusText.value = "Нет базовой сети"
-                onStatusLog("[AUTO] Восстановление остановлено: мобильные данные/Wi-Fi недоступны")
+                _lastStatusText.value = s().autoStatusNoBaseNet
+                onStatusLog("[AUTO] Recovery stopped: no mobile/Wi-Fi network")
                 return
             }
 
@@ -317,9 +322,9 @@ class AutoTestScheduler(
             val cfg = repository.autoPingConfig.value
 
             val label = if (attempt == 0) {
-                "Обрыв: поиск сервера..."
+                s().autoStatusRecovering
             } else {
-                "Повтор теста ($attempt/$MAX_RECOVERY_RESCANS)..."
+                String.format(s().autoStatusRetry, attempt, MAX_RECOVERY_RESCANS)
             }
             _lastStatusText.value = label
             _lastAutoRunMillis.value = System.currentTimeMillis()
@@ -327,50 +332,50 @@ class AutoTestScheduler(
             val results = runFullScanAndAwait(targetNodes, cfg)
             if (shouldAbortRecovery(startManualVer)) return
 
-            val ranked = rankAliveNodes(targetNodes, results)
+            val ranked = rankAliveNodes(targetNodes, results, System.currentTimeMillis())
             if (ranked.isEmpty()) {
                 lastEmergencyScanMillis = System.currentTimeMillis()
-                _lastStatusText.value = "Нет рабочих серверов"
-                onStatusLog("[AUTO] Ни один сервер не ответил (возможно, нет интернета) — пауза ${RECOVERY_COOLDOWN_MS / 1000}с")
+                _lastStatusText.value = s().autoStatusNoWorking
+                onStatusLog("[AUTO] No servers responded — cooldown ${RECOVERY_COOLDOWN_MS / 1000}s")
                 return
             }
             val candidates = ranked.take(POST_VERIFY_TOP_CANDIDATES)
 
             for ((idx, pair) in candidates.withIndex()) {
-                val (candidate, measuredMs) = pair
+                val (candidate, _) = pair
                 if (shouldAbortRecovery(startManualVer)) return
                 if (!hasUnderlyingInternet()) return
 
-                applySelectionAndWait(candidate, measuredMs)
-                delay(POST_VERIFY_SETTLE_MS)
-                if (shouldAbortRecovery(startManualVer)) return
-
+                // Pre-verify candidate latency BEFORE switching live VPN traffic
                 val exactName = MihomoConfigGenerator.resolveExactName(candidate)
                 val verifiedMs = apiClient.testProxyDelay(exactName, cfg.testUrl, cfg.timeoutMs)
                 if (verifiedMs != null && verifiedMs > 0) {
-                    _lastStatusText.value = "${candidate.name} (${verifiedMs} мс)"
-                    onStatusLog("[AUTO] Соединение восстановлено: ${candidate.name} (${verifiedMs} ms, кандидат #${idx + 1})")
+                    failedNodeCooldownUntilMs.remove(candidate.id)
+                    applySelectionAndWait(candidate, verifiedMs)
+                    _lastStatusText.value = "${candidate.name} ($verifiedMs ${s().unitMs})"
+                    onStatusLog("[AUTO] Recovered: ${candidate.name} (${verifiedMs} ms, candidate #${idx + 1})")
                     return
                 } else {
-                    onStatusLog("[AUTO] Кандидат #${idx + 1} (${candidate.name}) не прошёл пост-проверку")
+                    failedNodeCooldownUntilMs[candidate.id] = System.currentTimeMillis() + FAILED_NODE_COOLDOWN_MS
+                    onStatusLog("[AUTO] Candidate #${idx + 1} (${candidate.name}) failed pre-verification")
                 }
             }
 
             if (attempt < MAX_RECOVERY_RESCANS) {
                 if (!hasUnderlyingInternet()) {
-                    _lastStatusText.value = "Нет базовой сети"
+                    _lastStatusText.value = s().autoStatusNoBaseNet
                     return
                 }
                 val backoffMs = backoffDelayForRetry(attempt)
-                _lastStatusText.value = "Пауза ${backoffMs / 1000}с перед повтором..."
-                onStatusLog("[AUTO] Топ-${candidates.size} не ответили — повтор через ${backoffMs / 1000}с")
+                _lastStatusText.value = "${backoffMs / 1000}s..."
+                onStatusLog("[AUTO] Top-${candidates.size} failed — retrying in ${backoffMs / 1000}s")
                 delay(backoffMs)
             }
         }
 
         lastEmergencyScanMillis = System.currentTimeMillis()
-        _lastStatusText.value = "Нет рабочих серверов"
-        onStatusLog("[AUTO] Попытки восстановления исчерпаны — пауза ${RECOVERY_COOLDOWN_MS / 1000}с")
+        _lastStatusText.value = s().autoStatusNoWorking
+        onStatusLog("[AUTO] Recovery attempts exhausted — cooldown ${RECOVERY_COOLDOWN_MS / 1000}s")
     }
 
     private suspend fun runFullScanAndAwait(
@@ -390,7 +395,6 @@ class AutoTestScheduler(
         if (manualSelectionVersion.get() != startManualVer) return true
         val cfg = repository.autoPingConfig.value
         if (!cfg.autoRecoverOnDrop) return true
-        if (cfg.pauseWhenScreenOff && !isScreenInteractive()) return true
         return false
     }
 
@@ -425,7 +429,7 @@ class AutoTestScheduler(
     }.getOrDefault(-1L)
 
     fun markSelected(node: ProxyNode, latencyMs: Int) {
-        _lastStatusText.value = "${node.name} (${latencyMs} мс)"
+        _lastStatusText.value = "${node.name} ($latencyMs ${s().unitMs})"
     }
 
     fun stop() {
@@ -436,7 +440,7 @@ class AutoTestScheduler(
         networkRecoveryJob?.cancel()
         networkRecoveryJob = null
         clearProxyErrors()
-        _lastStatusText.value = "Остановлен"
+        _lastStatusText.value = s().autoStatusStopped
     }
 
     private suspend fun runBatterySmartCycle(forceFullScan: Boolean) {
@@ -461,14 +465,14 @@ class AutoTestScheduler(
                     cfg.timeoutMs
                 )
                 if (delayMs != null && delayMs in 1..cfg.goodLatencyThresholdMs) {
-                    _lastStatusText.value = "Ок: ${currentNode.name} (${delayMs} мс)"
-                    onStatusLog("[AUTO] Текущий узел ${currentNode.name} в норме (${delayMs} ms)")
+                    _lastStatusText.value = String.format(s().autoStatusOk, currentNode.name, delayMs)
+                    onStatusLog("[AUTO] Current node ${currentNode.name} healthy (${delayMs} ms)")
                     return
                 }
             }
         }
 
-        _lastStatusText.value = "Авто-тест (${targetNodes.size})..."
+        _lastStatusText.value = String.format(s().autoStatusTesting, targetNodes.size)
         pingEngine.testNodesLive(targetNodes, cfg) { results ->
             selectBestNode(targetNodes, results, if (forceFullScan) 0 else cfg.toleranceMs)
         }
@@ -478,7 +482,7 @@ class AutoTestScheduler(
         val targetGroupId = repository.activeGroupId.value
         val activeNodes = repository.resolveNodesForGroup(targetGroupId)
         val results = pingEngine.pingStates.value
-        val best = rankAliveNodes(activeNodes, results).firstOrNull() ?: return null
+        val best = rankAliveNodes(activeNodes, results, System.currentTimeMillis()).firstOrNull() ?: return null
 
         applySelection(best.first, best.second)
         return best
@@ -486,33 +490,42 @@ class AutoTestScheduler(
 
     private fun rankAliveNodes(
         nodes: List<ProxyNode>,
-        results: Map<String, PingState>
+        results: Map<String, PingState>,
+        nowMs: Long = System.currentTimeMillis()
     ): List<Pair<ProxyNode, Int>> = nodes.mapNotNull { node ->
         val state = results[node.id] as? PingState.Success ?: return@mapNotNull null
         node to state.latencyMs
-    }.sortedWith(compareBy<Pair<ProxyNode, Int>> { it.second }.thenBy { it.first.name.lowercase() })
+    }.sortedWith(
+        compareBy<Pair<ProxyNode, Int>> { (node, _) ->
+            val cooldownUntil = failedNodeCooldownUntilMs[node.id] ?: 0L
+            if (cooldownUntil > nowMs) 1 else 0
+        }.thenBy { it.second }.thenBy { it.first.name.lowercase() }
+    )
 
     private fun selectBestNode(
         nodes: List<ProxyNode>,
         results: Map<String, PingState>,
         toleranceMs: Int
     ) {
-        val ranked = rankAliveNodes(nodes, results)
+        val ranked = rankAliveNodes(nodes, results, System.currentTimeMillis())
         val best = ranked.firstOrNull() ?: run {
-            _lastStatusText.value = "Нет рабочих серверов"
+            _lastStatusText.value = s().autoStatusNoWorking
             return
         }
         val currentId = repository.selectedNodeId.value
         val currentName = repository.selectedNodeName.value
         val currentNode = nodes.firstOrNull { it.id == currentId }
             ?: nodes.firstOrNull { it.name == currentName }
+        val currentLatency = currentNode?.let { (results[it.id] as? PingState.Success)?.latencyMs }
 
-        // Always switch to the #1 fastest server whenever #1 changes (or current is unset/not in group)
-        val isDifferentBest = currentNode == null || best.first.id != currentNode.id
-        if (isDifferentBest) {
+        if (shouldSwitchWithTolerance(currentNode?.id, currentLatency, best.first.id, best.second, toleranceMs)) {
             applySelection(best.first, best.second)
+            _lastStatusText.value = "${best.first.name} (${best.second} ${s().unitMs})"
+        } else if (currentNode != null && currentLatency != null) {
+            _lastStatusText.value = "${currentNode.name} ($currentLatency ${s().unitMs})"
+        } else {
+            _lastStatusText.value = "${best.first.name} (${best.second} ${s().unitMs})"
         }
-        _lastStatusText.value = "${best.first.name} (${best.second} мс)"
     }
 
     private suspend fun applySelectionAndWait(node: ProxyNode, latencyMs: Int) {
@@ -526,7 +539,7 @@ class AutoTestScheduler(
                 apiClient.closeAllConnections()
             }
             val actual = apiClient.getSelectedProxy(MihomoConfigGenerator.MAIN_GROUP_NAME)
-            onStatusLog("[AUTO] Выбран узел: $exactName (ok=$ok, в ядре: ${actual ?: "-"})")
+            onStatusLog("[AUTO] Selected node: $exactName (ok=$ok, core=${actual ?: "-"})")
         }
         onAutoSelected(node, latencyMs)
     }
@@ -543,7 +556,7 @@ class AutoTestScheduler(
                     apiClient.closeAllConnections()
                 }
                 val actual = apiClient.getSelectedProxy(MihomoConfigGenerator.MAIN_GROUP_NAME)
-                onStatusLog("[AUTO] Выбран узел: $exactName (ok=$ok, в ядре: ${actual ?: "-"})")
+                onStatusLog("[AUTO] Selected node: $exactName (ok=$ok, core=${actual ?: "-"})")
             }
         }
         onAutoSelected(node, latencyMs)
@@ -562,11 +575,24 @@ class AutoTestScheduler(
         const val MAX_RECOVERY_RESCANS = 2
         const val RECOVERY_COOLDOWN_MS = 120_000L
         const val HEALTHY_CHECK_COOLDOWN_MS = 45_000L
+        const val FAILED_NODE_COOLDOWN_MS = 600_000L
         const val NODE_SWITCH_GRACE_MS = 6_000L
         const val PROXY_ERROR_WINDOW_MS = 15_000L
         const val PROXY_ERROR_BURST_COUNT = 3
         const val NETWORK_LOSS_MIN_MS = 5_000L
         const val NETWORK_RECOVER_DEBOUNCE_MS = 3_000L
+
+        fun shouldSwitchWithTolerance(
+            currentNodeId: String?,
+            currentLatencyMs: Int?,
+            bestNodeId: String,
+            bestLatencyMs: Int,
+            toleranceMs: Int
+        ): Boolean {
+            if (currentNodeId == null || currentLatencyMs == null) return true
+            if (currentNodeId == bestNodeId) return false
+            return (currentLatencyMs - bestLatencyMs) > toleranceMs.coerceAtLeast(0)
+        }
 
         private val RECOVERY_BACKOFF_MS = longArrayOf(10_000L, 25_000L)
         private val REAL_DIAL_ERROR_MARKERS = listOf(

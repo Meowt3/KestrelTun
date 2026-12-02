@@ -64,69 +64,61 @@ class PingEngine(
         activeJob = scope.launch {
             _isTesting.value = true
             _completedCount.value = 0
-
-            val previousStates = _pingStates.value
-            val uniqueNodes = orderNodesForSmartQueue(
-                nodes.distinctBy { MihomoConfigGenerator.resolveExactName(it) },
-                previousStates
-            )
-            _totalCount.value = uniqueNodes.size
-
-            val liveMap = ConcurrentHashMap<String, PingState>(previousStates)
-            for (node in nodes) {
-                liveMap[node.id] = PingState.Testing
-            }
-            _pingStates.value = HashMap(liveMap)
-
-            // Ensure mihomo core is running for real HTTPS 204 URLTest (unified-delay: true)
             var startedTempCore = false
-            var coreAlive = apiClient.isCoreAlive()
-            if (!coreAlive && processManager.findMihomoBinary() != null) {
-                val yaml = MihomoConfigGenerator.generate(
-                    allNodes = repository.nodes.value,
-                    customGroups = repository.customGroups.value,
-                    activeGroupId = repository.activeGroupId.value,
-                    routing = repository.routingConfig.value,
-                    autoPing = config,
-                    repository = repository
+            var uiFlusher: Job? = null
+
+            try {
+                val previousStates = _pingStates.value
+                val uniqueNodes = orderNodesForSmartQueue(
+                    nodes.distinctBy { MihomoConfigGenerator.resolveExactName(it) },
+                    previousStates
                 )
-                if (processManager.startMihomo(yaml)) {
-                    startedTempCore = true
-                    repeat(15) {
-                        if (apiClient.isCoreAlive()) {
-                            coreAlive = true
-                            return@repeat
+                _totalCount.value = uniqueNodes.size
+
+                val liveMap = ConcurrentHashMap<String, PingState>(previousStates)
+                for (node in nodes) {
+                    liveMap[node.id] = PingState.Testing
+                }
+                _pingStates.value = HashMap(liveMap)
+
+                // Ensure mihomo core is running for real HTTPS 204 URLTest (unified-delay: true)
+                var coreAlive = apiClient.isCoreAlive()
+                if (!coreAlive && processManager.findMihomoBinary() != null) {
+                    val yaml = MihomoConfigGenerator.generate(
+                        allNodes = repository.nodes.value,
+                        customGroups = repository.customGroups.value,
+                        activeGroupId = repository.activeGroupId.value,
+                        routing = repository.routingConfig.value,
+                        autoPing = config,
+                        repository = repository
+                    )
+                    if (processManager.startMihomo(yaml)) {
+                        startedTempCore = true
+                        repeat(15) {
+                            if (apiClient.isCoreAlive()) {
+                                coreAlive = true
+                                return@repeat
+                            }
+                            delay(150)
                         }
-                        delay(150)
                     }
                 }
-            }
 
-            // Safe fast ping: 64 concurrent slots + 3000ms timeout + smart queue (previously alive first)
-            val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }
-            val timeoutMs = config.timeoutMs.coerceIn(2500, DEFAULT_TIMEOUT_MS)
-            val concurrency = if (coreAlive) SAFE_FAST_CONCURRENCY else config.maxConcurrency.coerceIn(8, 24)
-            val semaphore = Semaphore(concurrency)
-            val doneCounter = AtomicInteger(0)
-            val allNodesByExactName = repository.nodes.value.groupBy { MihomoConfigGenerator.resolveExactName(it) }
+                val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }
+                val timeoutMs = config.timeoutMs.coerceIn(2500, DEFAULT_TIMEOUT_MS)
+                val allNodesByExactName = repository.nodes.value.groupBy { MihomoConfigGenerator.resolveExactName(it) }
 
-            val uiFlusher = launch {
-                while (isActive) {
-                    delay(180)
-                    _pingStates.value = HashMap(liveMap)
-                    _completedCount.value = doneCounter.get()
+                // Fast path: native Go batch delay test inside mihomo (1 HTTP call instead of N)
+                val batchResults = if (coreAlive && uniqueNodes.size > 3) {
+                    apiClient.testGroupDelay(MihomoConfigGenerator.MAIN_GROUP_NAME, testUrl, timeoutMs)
+                } else {
+                    null
                 }
-            }
 
-            val jobs = uniqueNodes.map { node ->
-                async {
-                    semaphore.withPermit {
+                if (batchResults != null && batchResults.isNotEmpty()) {
+                    for (node in uniqueNodes) {
                         val exactName = MihomoConfigGenerator.resolveExactName(node)
-                        val latency = if (coreAlive) {
-                            apiClient.testProxyDelay(exactName, testUrl, timeoutMs)
-                        } else {
-                            measureTcpPing(node.server, node.port, timeoutMs)
-                        }
+                        val latency = batchResults[exactName]
                         val state = if (latency != null && latency > 0) {
                             PingState.Success(latency)
                         } else {
@@ -136,25 +128,60 @@ class PingEngine(
                         allNodesByExactName[exactName]?.forEach { sibling ->
                             liveMap[sibling.id] = state
                         }
-                        doneCounter.incrementAndGet()
                     }
+                } else {
+                    // Fallback: bounded concurrent per-node checks
+                    val concurrency = if (coreAlive) SAFE_FAST_CONCURRENCY else config.maxConcurrency.coerceIn(8, 24)
+                    val semaphore = Semaphore(concurrency)
+                    val doneCounter = AtomicInteger(0)
+
+                    uiFlusher = launch {
+                        while (isActive) {
+                            delay(180)
+                            _pingStates.value = HashMap(liveMap)
+                            _completedCount.value = doneCounter.get()
+                        }
+                    }
+
+                    val jobs = uniqueNodes.map { node ->
+                        async {
+                            semaphore.withPermit {
+                                val exactName = MihomoConfigGenerator.resolveExactName(node)
+                                val latency = if (coreAlive) {
+                                    apiClient.testProxyDelay(exactName, testUrl, timeoutMs)
+                                } else {
+                                    measureTcpPing(node.server, node.port, timeoutMs)
+                                }
+                                val state = if (latency != null && latency > 0) {
+                                    PingState.Success(latency)
+                                } else {
+                                    PingState.Timeout
+                                }
+                                liveMap[node.id] = state
+                                allNodesByExactName[exactName]?.forEach { sibling ->
+                                    liveMap[sibling.id] = state
+                                }
+                                doneCounter.incrementAndGet()
+                            }
+                        }
+                    }
+                    jobs.awaitAll()
+                    uiFlusher.cancel()
                 }
+
+                val finalSnapshot = HashMap(liveMap)
+                _pingStates.value = finalSnapshot
+                _completedCount.value = uniqueNodes.size
+                _finishedVersion.value += 1
+                onComplete?.invoke(finalSnapshot)
+            } finally {
+                uiFlusher?.cancel()
+                val vpnState = FlClashVpnService.runtimeState.value
+                if (startedTempCore && !vpnState.isConnected && vpnState.engineMode == CoreEngineMode.STOPPED) {
+                    processManager.stopAll()
+                }
+                _isTesting.value = false
             }
-
-            jobs.awaitAll()
-            uiFlusher.cancel()
-
-            val finalSnapshot = HashMap(liveMap)
-            _pingStates.value = finalSnapshot
-            _completedCount.value = uniqueNodes.size
-
-            val vpnState = FlClashVpnService.runtimeState.value
-            if (startedTempCore && !vpnState.isConnected && vpnState.engineMode == CoreEngineMode.STOPPED) {
-                processManager.stopAll()
-            }
-            _isTesting.value = false
-            _finishedVersion.value += 1
-            onComplete?.invoke(finalSnapshot)
         }
     }
 

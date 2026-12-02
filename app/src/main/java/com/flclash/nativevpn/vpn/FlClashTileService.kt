@@ -4,9 +4,14 @@ import android.content.Intent
 import android.net.VpnService
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.flclash.nativevpn.FlClashApp
 import com.flclash.nativevpn.MainActivity
+import com.flclash.nativevpn.i18n.stringsFor
+import com.flclash.nativevpn.model.CoreEngineMode
 
 class FlClashTileService : TileService() {
+
+    private fun appStrings() = stringsFor((application as FlClashApp).repository.appLanguage.value)
 
     override fun onStartListening() {
         super.onStartListening()
@@ -15,8 +20,10 @@ class FlClashTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val isConnected = FlClashVpnService.runtimeState.value.isConnected
-        if (isConnected) {
+        val s = appStrings()
+        val state = FlClashVpnService.runtimeState.value
+        val isRunningOrStarting = state.isConnected || state.engineMode == CoreEngineMode.STARTING
+        if (isRunningOrStarting) {
             val stopIntent = Intent(this, FlClashVpnService::class.java).apply {
                 action = FlClashVpnService.ACTION_STOP
             }
@@ -34,15 +41,17 @@ class FlClashTileService : TileService() {
                     action = FlClashVpnService.ACTION_START
                 }
                 startForegroundService(startIntent)
-                updateTileState(Tile.STATE_ACTIVE, "Подключено")
+                updateTileState(Tile.STATE_ACTIVE, s.tileConnected)
             }
         }
     }
 
     private fun refreshTile() {
+        val s = appStrings()
         val runtime = FlClashVpnService.runtimeState.value
-        val state = if (runtime.isConnected) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        val subtitle = if (runtime.isConnected) runtime.activeNodeName ?: "Активен" else "Отключён"
+        val isActive = runtime.isConnected || runtime.engineMode == CoreEngineMode.STARTING
+        val state = if (isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        val subtitle = if (isActive) runtime.activeNodeName ?: s.tileActive else s.tileDisconnected
         updateTileState(state, subtitle)
     }
 

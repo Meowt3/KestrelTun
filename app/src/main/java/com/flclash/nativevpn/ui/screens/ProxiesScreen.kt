@@ -87,6 +87,7 @@ import com.flclash.nativevpn.model.ProxyNode
 import com.flclash.nativevpn.model.ProxySortMode
 import com.flclash.nativevpn.ui.MainViewModel
 import com.flclash.nativevpn.ui.components.PingBadge
+import com.flclash.nativevpn.i18n.LocalAppStrings
 import com.flclash.nativevpn.ui.components.cardBorderStroke
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -96,6 +97,7 @@ private val ProxyTileShape = RoundedCornerShape(24.dp)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberLazyGridState()) {
+    val s = LocalAppStrings.current
     val displayedNodes by viewModel.displayedNodes.collectAsState()
     val allNodes by viewModel.allNodes.collectAsState()
     val customGroups by viewModel.customGroups.collectAsState()
@@ -198,13 +200,13 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
             FilterChip(
                 selected = activeGroupId == SettingsRepository.GROUP_ALL_ID,
                 onClick = { viewModel.setActiveGroup(SettingsRepository.GROUP_ALL_ID) },
-                label = { Text("Все (${allNodes.size})") }
+                label = { Text("${s.proxiesAll} (${allNodes.size})") }
             )
             FilterChip(
                 selected = isBaseAuto,
                 onClick = { viewModel.setActiveGroup(SettingsRepository.GROUP_AUTO_ID) },
                 leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                label = { Text("Авто") }
+                label = { Text(s.proxiesAuto) }
             )
             customGroups.forEach { group ->
                 val count = groupCounts[group.id] ?: 0
@@ -227,7 +229,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                         autoIntervalMinutes = 15
                     )
                 },
-                label = { Text("Группа") },
+                label = { Text(s.proxiesGroup) },
                 leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp)) }
             )
         }
@@ -261,7 +263,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Авто · каждые $activeAutoInterval мин · $autoStatusText",
+                            text = String.format(s.proxiesAutoBanner, activeAutoInterval, autoStatusText),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -270,7 +272,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                     }
                 } else if (activeCustomGroup != null) {
                     Text(
-                        text = "Группа «${activeCustomGroup.name}»",
+                        text = String.format(s.proxiesCustomGroupTitle, activeCustomGroup.name),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
@@ -282,10 +284,10 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                 if (activeCustomGroup != null) {
                     Row {
                         IconButton(onClick = { editingGroup = activeCustomGroup }, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Редактировать", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Edit, contentDescription = s.proxiesEdit, modifier = Modifier.size(16.dp))
                         }
                         IconButton(onClick = { viewModel.deleteCustomGroup(activeCustomGroup.id) }, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Удалить", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Delete, contentDescription = s.proxiesDelete, modifier = Modifier.size(16.dp))
                         }
                     }
                 } else if (isBaseAuto) {
@@ -294,7 +296,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier.height(28.dp)
                     ) {
-                        Text("Таймер", fontSize = 11.5.sp)
+                        Text(s.proxiesTimer, fontSize = 11.5.sp)
                     }
                 }
             }
@@ -318,7 +320,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
             ) {
                 Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(5.dp))
-                Text(if (isTesting) "Тест..." else "Пинг", fontSize = 12.5.sp, maxLines = 1)
+                Text(if (isTesting) s.proxiesTesting else s.proxiesPing, fontSize = 12.5.sp, maxLines = 1)
             }
             FilledTonalButton(
                 onClick = { viewModel.selectFastestNow() },
@@ -330,11 +332,11 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
             ) {
                 Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(5.dp))
-                Text("Быстрый", fontSize = 12.5.sp, maxLines = 1)
+                Text(s.proxiesFastest, fontSize = 12.5.sp, maxLines = 1)
             }
             ToolbarIconButton(
                 icon = Icons.Rounded.Search,
-                contentDescription = "Поиск",
+                contentDescription = s.proxiesSearch,
                 active = showSearchBar || searchQuery.isNotEmpty(),
                 onClick = {
                     showSearchBar = !showSearchBar
@@ -345,7 +347,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
             )
             ToolbarIconButton(
                 icon = Icons.Rounded.GpsFixed,
-                contentDescription = "К активному серверу",
+                contentDescription = s.proxiesScrollToActive,
                 active = false,
                 onClick = {
                     val idx = displayedNodes.indexOfFirst { node ->
@@ -359,7 +361,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
             )
             ToolbarIconButton(
                 icon = Icons.Rounded.Tune,
-                contentDescription = "Настройки прокси",
+                contentDescription = s.proxiesSettings,
                 active = false,
                 onClick = { showProxySettingsSheet = true }
             )
@@ -370,12 +372,12 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = viewModel::setSearchQuery,
-                placeholder = { Text("Поиск прокси...") },
+                placeholder = { Text(s.proxiesSearchHint) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Очистить", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = s.proxiesClear, modifier = Modifier.size(18.dp))
                         }
                     }
                 },
@@ -410,9 +412,9 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                 ) {
                     Text(
                         text = if (allNodes.isEmpty()) {
-                            "Серверов пока нет. Добавьте подписку во вкладке «Сеть»."
+                            s.proxiesEmptyNoNodes
                         } else {
-                            "В этом фильтре нет серверов. Сбросьте поиск или фильтр Timeout."
+                            s.proxiesEmptyFiltered
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -475,25 +477,25 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Настройки",
+                        text = s.tabSettings,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold
                     )
                     IconButton(onClick = { showProxySettingsSheet = false }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
+                        Icon(Icons.Rounded.Close, contentDescription = s.proxiesClose)
                     }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Сортировка", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(s.proxiesSort, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(
-                            ProxySortMode.DEFAULT to "По умолчанию",
-                            ProxySortMode.LATENCY to "Задержка",
-                            ProxySortMode.NAME to "Название"
+                            ProxySortMode.DEFAULT to s.sortDefault,
+                            ProxySortMode.LATENCY to s.sortLatency,
+                            ProxySortMode.NAME to s.sortName
                         ).forEach { (mode, label) ->
                             SheetOptionButton(
                                 label = label,
@@ -505,15 +507,15 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Макет", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(s.proxiesLayout, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(
-                            ProxyLayoutMode.LOOSE to "Свободный",
-                            ProxyLayoutMode.STANDARD to "Стандартный",
-                            ProxyLayoutMode.DENSE to "Плотный"
+                            ProxyLayoutMode.LOOSE to s.layoutLoose,
+                            ProxyLayoutMode.STANDARD to s.layoutStandard,
+                            ProxyLayoutMode.DENSE to s.layoutDense
                         ).forEach { (layout, label) ->
                             SheetOptionButton(
                                 label = label,
@@ -526,15 +528,15 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Размер", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(s.proxiesSize, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(
-                            ProxyCardSize.STANDARD to "Стандартный",
-                            ProxyCardSize.COMPACT to "Компактный",
-                            ProxyCardSize.MINIMAL to "Минимальный"
+                            ProxyCardSize.STANDARD to s.sizeStandard,
+                            ProxyCardSize.COMPACT to s.sizeCompact,
+                            ProxyCardSize.MINIMAL to s.sizeMinimal
                         ).forEach { (size, label) ->
                             SheetOptionButton(
                                 label = label,
@@ -551,7 +553,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Скрыть недоступные (Timeout)", style = MaterialTheme.typography.bodyMedium)
+                    Text(s.proxiesHideTimeout, style = MaterialTheme.typography.bodyMedium)
                     Switch(
                         checked = autoPing.hideTimeouts,
                         onCheckedChange = { checked -> viewModel.updateAutoPing { it.copy(hideTimeouts = checked) } }
@@ -565,9 +567,9 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Тест сразу при старте", style = MaterialTheme.typography.bodyMedium)
+                            Text(s.proxiesTestOnStart, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "Проверять серверы сразу при выборе автотуннелинга или подключении",
+                                s.proxiesTestOnStartSub,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -582,7 +584,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
         }
     }
 
-    // FlClash Bento Sheet for Base "Авто" Group Timer
+    // FlClash Bento Sheet for Base Auto Group Timer
     if (showBaseAutoTimerDialog) {
         var minutesText by remember { mutableStateOf(autoPing.intervalMinutes.toString()) }
         ModalBottomSheet(
@@ -601,13 +603,13 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Таймер автотуннелинга", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(s.proxiesTimerTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     IconButton(onClick = { showBaseAutoTimerDialog = false }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
+                        Icon(Icons.Rounded.Close, contentDescription = s.proxiesClose)
                     }
                 }
                 Text(
-                    text = "Как часто проверять задержку и переключаться на быстрейший сервер (в минутах):",
+                    text = s.proxiesTimerDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -617,7 +619,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                 ) {
                     listOf(1, 3, 5, 10, 15, 30, 60).forEach { preset ->
                         SheetOptionButton(
-                            label = "$preset м",
+                            label = "$preset ${s.unitMinShort}",
                             selected = minutesText == preset.toString(),
                             onClick = { minutesText = preset.toString() }
                         )
@@ -626,7 +628,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                 OutlinedTextField(
                     value = minutesText,
                     onValueChange = { input -> minutesText = input.filter { it.isDigit() }.take(4) },
-                    label = { Text("Свой интервал (минуты)") },
+                    label = { Text(s.proxiesCustomInterval) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(16.dp),
@@ -642,7 +644,7 @@ fun ProxiesScreen(viewModel: MainViewModel, gridState: LazyGridState = rememberL
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) {
-                    Text("Сохранить", fontWeight = FontWeight.SemiBold)
+                    Text(s.save, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -865,6 +867,7 @@ private fun CustomGroupEditorDialog(
     onDismiss: () -> Unit,
     onSave: (CustomProxyGroup) -> Unit
 ) {
+    val s = LocalAppStrings.current
     var name by remember { mutableStateOf(initialGroup.name) }
     var groupType by remember { mutableStateOf(initialGroup.type) }
     var intervalText by remember { mutableStateOf(initialGroup.autoIntervalMinutes.toString()) }
@@ -908,7 +911,7 @@ private fun CustomGroupEditorDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (initialGroup.name.isBlank()) "Новая группа" else "Редактировать",
+                    text = if (initialGroup.name.isBlank()) s.proxiesNewGroup else s.proxiesEditGroup,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -931,10 +934,10 @@ private fun CustomGroupEditorDialog(
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
-                        Text("Сохранить", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(s.save, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
+                        Icon(Icons.Rounded.Close, contentDescription = s.proxiesClose)
                     }
                 }
             }
@@ -943,7 +946,7 @@ private fun CustomGroupEditorDialog(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Название группы") },
+                label = { Text(s.proxiesGroupName) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -954,13 +957,13 @@ private fun CustomGroupEditorDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SheetOptionButton(
-                    label = "Обычная",
+                    label = s.proxiesGroupManual,
                     selected = groupType == ProxyGroupType.MANUAL,
                     onClick = { groupType = ProxyGroupType.MANUAL },
                     modifier = Modifier.weight(1f)
                 )
                 SheetOptionButton(
-                    label = "⚡ Авто",
+                    label = s.proxiesGroupAuto,
                     selected = groupType == ProxyGroupType.AUTO,
                     onClick = { groupType = ProxyGroupType.AUTO },
                     modifier = Modifier.weight(1f)
@@ -981,7 +984,7 @@ private fun CustomGroupEditorDialog(
                     ) {
                         listOf(1, 3, 5, 10, 15, 30, 60).forEach { preset ->
                             SheetOptionButton(
-                                label = "${preset}м",
+                                label = "${preset}${s.unitMinShort}",
                                 selected = intervalText == preset.toString(),
                                 onClick = { intervalText = preset.toString() }
                             )
@@ -990,7 +993,7 @@ private fun CustomGroupEditorDialog(
                     OutlinedTextField(
                         value = intervalText,
                         onValueChange = { input -> intervalText = input.filter { it.isDigit() }.take(4) },
-                        label = { Text("Мин") },
+                        label = { Text(s.unitMin) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(14.dp),
@@ -1003,12 +1006,12 @@ private fun CustomGroupEditorDialog(
             OutlinedTextField(
                 value = filter,
                 onValueChange = { filter = it },
-                placeholder = { Text("Фильтр серверов (страна, LTE, Hysteria2)...") },
+                placeholder = { Text(s.proxiesFilterNodesHint) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (filter.isNotEmpty()) {
                         IconButton(onClick = { filter = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Очистить", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = s.proxiesClear, modifier = Modifier.size(18.dp))
                         }
                     }
                 },
@@ -1024,7 +1027,7 @@ private fun CustomGroupEditorDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Выбрано: ${selectedKeys.size}" + if (filter.isNotBlank()) " ($selectedInFiltered/${filteredNodes.size})" else "",
+                    text = String.format(s.proxiesSelectedCount, selectedKeys.size) + if (filter.isNotBlank()) " ($selectedInFiltered/${filteredNodes.size})" else "",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
@@ -1032,12 +1035,12 @@ private fun CustomGroupEditorDialog(
                     overflow = TextOverflow.Ellipsis
                 )
                 SheetOptionButton(
-                    label = if (filter.isNotBlank()) "+ Найд. (${filteredNodes.size})" else "+ Все",
+                    label = if (filter.isNotBlank()) String.format(s.proxiesAddFound, filteredNodes.size) else s.proxiesAddAll,
                     selected = false,
                     onClick = { selectedKeys = selectedKeys + filteredKeys }
                 )
                 SheetOptionButton(
-                    label = if (filter.isNotBlank()) "− Найд." else "− Все",
+                    label = if (filter.isNotBlank()) s.proxiesRemoveFound else s.proxiesRemoveAll,
                     selected = false,
                     onClick = { selectedKeys = selectedKeys - filteredKeys }
                 )

@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.flclash.nativevpn.i18n.LocalAppStrings
 import com.flclash.nativevpn.model.OutboundMode
 import com.flclash.nativevpn.model.TrafficStats
 import com.flclash.nativevpn.ui.MainViewModel
@@ -97,34 +98,31 @@ import kotlin.math.sin
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
+    val s = LocalAppStrings.current
     val runtime by viewModel.runtimeState.collectAsState()
     val routing by viewModel.routingConfig.collectAsState()
     val splitTunnel by viewModel.splitTunnelConfig.collectAsState()
     val subscriptions by viewModel.subscriptions.collectAsState()
     val networkCheck by viewModel.networkCheck.collectAsState()
     val isImporting by viewModel.isImporting.collectAsState()
+    val sessionDownBytes by viewModel.sessionDownBytes.collectAsState()
+    val sessionUpBytes by viewModel.sessionUpBytes.collectAsState()
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Live traffic state isolated in holders so parent DashboardScreen never recomposes on wave ticks
+    // Live traffic state isolated in holder so parent DashboardScreen never recomposes on wave ticks
     val liveTrafficState = remember { mutableStateOf(TrafficStats()) }
-    val sessionDownState = remember { mutableLongStateOf(0L) }
-    val sessionUpState = remember { mutableLongStateOf(0L) }
 
     // Foreground-only traffic stream (0 background wakeups)
     LaunchedEffect(runtime.isConnected, isVisible, lifecycleOwner) {
         if (!isVisible) return@LaunchedEffect
         if (!runtime.isConnected) {
             liveTrafficState.value = TrafficStats()
-            sessionDownState.longValue = 0L
-            sessionUpState.longValue = 0L
             return@LaunchedEffect
         }
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.observeTraffic().collect { stats ->
                 liveTrafficState.value = stats
-                sessionDownState.longValue += stats.downloadBytesPerSec
-                sessionUpState.longValue += stats.uploadBytesPerSec
             }
         }
     }
@@ -184,16 +182,16 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = "Режим",
+                                text = s.dashMode,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
                         listOf(
-                            OutboundMode.RULE to "Правило",
-                            OutboundMode.GLOBAL to "Глобальный",
-                            OutboundMode.DIRECT to "Прямой"
+                            OutboundMode.RULE to s.modeRule,
+                            OutboundMode.GLOBAL to s.modeGlobal,
+                            OutboundMode.DIRECT to s.modeDirect
                         ).forEach { (mode, label) ->
                             val selected = routing.outboundMode == mode
                             val btnBg by animateColorAsState(
@@ -268,7 +266,7 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
-                                    text = "Проверка IP",
+                                    text = s.dashIpCheck,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -285,9 +283,9 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = when {
-                                networkCheck.isChecking -> "Проверка..."
+                                networkCheck.isChecking -> s.dashChecking
                                 networkCheck.ip.isNotBlank() -> networkCheck.ip
-                                else -> "Нажми для теста"
+                                else -> s.dashTapToCheck
                             },
                             fontFamily = FontFamily.Monospace,
                             fontSize = 14.sp,
@@ -303,7 +301,7 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = networkCheck.country.ifBlank { if (runtime.isConnected) "VPN" else "Прямой" },
+                                text = networkCheck.country.ifBlank { if (runtime.isConnected) "VPN" else s.modeDirect },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -312,7 +310,7 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                             )
                             val geminiLabel = when (networkCheck.geminiReachable) {
                                 true -> "DoH OK"
-                                false -> "Ограничен"
+                                false -> "Blocked"
                                 null -> "—"
                             }
                             val geminiColor = when (networkCheck.geminiReachable) {
@@ -332,8 +330,8 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
 
                 // Isolated Traffic Donut Card
                 TrafficDonutCard(
-                    downBytesProvider = { sessionDownState.longValue },
-                    upBytesProvider = { sessionUpState.longValue }
+                    downBytesProvider = { sessionDownBytes },
+                    upBytesProvider = { sessionUpBytes }
                 )
             }
         }
@@ -368,7 +366,7 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "${primarySub.name} · Подписка",
+                                text = "${primarySub.name} · ${s.dashSubscription}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -390,12 +388,12 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "Обновить подписку",
+                                        contentDescription = s.netRefresh,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = if (isImporting) "Обновл..." else "Обновить",
+                                        text = if (isImporting) s.netLoading else s.netRefresh,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -411,9 +409,9 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                         verticalAlignment = Alignment.Bottom
                     ) {
                         val trafficText = if (primarySub.totalBytes > 0L) {
-                            "${formatBytes(primarySub.usedBytes)} / ${formatBytes(primarySub.totalBytes)}"
+                            "${formatBytes(primarySub.usedBytes, s)} / ${formatBytes(primarySub.totalBytes, s)}"
                         } else {
-                            "Серверов: ${primarySub.nodeCount}"
+                            String.format(s.netNodesCount, primarySub.nodeCount)
                         }
                         Text(
                             text = trafficText,
@@ -422,11 +420,11 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        val exp = formatExpireDate(primarySub.expireEpochSeconds)
-                        val days = formatDaysRemaining(primarySub.expireEpochSeconds)
+                        val exp = formatExpireDate(primarySub.expireEpochSeconds, s.languageCode)
+                        val days = formatDaysRemaining(primarySub.expireEpochSeconds, s)
                         if (exp.isNotEmpty()) {
                             Text(
-                                text = "до $exp · $days",
+                                text = "${s.netUntil} $exp · $days",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -457,15 +455,15 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
         ) {
             RuleToggleButton(
                 title = "AdBlock",
-                subtitle = if (routing.adBlockEnabled) "Вкл" else "Выкл",
+                subtitle = if (routing.adBlockEnabled) "ON" else "OFF",
                 icon = Icons.Rounded.Block,
                 active = routing.adBlockEnabled,
                 onClick = { viewModel.toggleAdBlock(!routing.adBlockEnabled) },
                 modifier = Modifier.weight(1f)
             )
             RuleToggleButton(
-                title = "Локальные",
-                subtitle = if (routing.ruBypassEnabled) ".ru напрямую" else "Через VPN",
+                title = s.dashRuBypass,
+                subtitle = if (routing.ruBypassEnabled) "DIRECT" else "VPN",
                 icon = Icons.Rounded.AltRoute,
                 active = routing.ruBypassEnabled,
                 onClick = { viewModel.toggleRuBypass(!routing.ruBypassEnabled) },
@@ -477,16 +475,16 @@ fun DashboardScreen(viewModel: MainViewModel, isVisible: Boolean = true) {
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             RuleToggleButton(
-                title = "DoH-маршрут",
-                subtitle = if (routing.geminiBypassEnabled) "Защищённый DNS" else "Выкл",
+                title = "DoH",
+                subtitle = if (routing.geminiBypassEnabled) "ON" else "OFF",
                 icon = Icons.Rounded.AutoAwesome,
                 active = routing.geminiBypassEnabled,
                 onClick = { viewModel.toggleGeminiBypass(!routing.geminiBypassEnabled) },
                 modifier = Modifier.weight(1f)
             )
             RuleToggleButton(
-                title = "Приложения",
-                subtitle = if (splitTunnel.enabled) "Выбрано: ${splitTunnel.selectedPackages.size}" else "Выкл",
+                title = s.setTabApps,
+                subtitle = if (splitTunnel.enabled) "${splitTunnel.selectedPackages.size} ${s.dashAppsCount}" else "OFF",
                 icon = Icons.Rounded.Apps,
                 active = splitTunnel.enabled,
                 onClick = { viewModel.toggleSplitTunnel(!splitTunnel.enabled) },
@@ -571,7 +569,7 @@ private fun SpeedWaveCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Скорость сети",
+                        text = LocalAppStrings.current.dashSpeed,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -701,7 +699,7 @@ private fun SessionTimerCard(
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = "Время",
+                    text = LocalAppStrings.current.dashTime,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -716,7 +714,7 @@ private fun SessionTimerCard(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (isConnected) "Подключён · MTU 1500" else "Туннель выключен",
+                text = if (isConnected) LocalAppStrings.current.dashConnectedMtu else LocalAppStrings.current.dashTunnelOff,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -731,6 +729,7 @@ private fun TrafficDonutCard(
     downBytesProvider: () -> Long,
     upBytesProvider: () -> Long
 ) {
+    val s = LocalAppStrings.current
     val downBytes = downBytesProvider()
     val upBytes = upBytesProvider()
 
@@ -752,7 +751,7 @@ private fun TrafficDonutCard(
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = "Трафик",
+                    text = s.dashTraffic,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -813,7 +812,7 @@ private fun TrafficDonutCard(
             ) {
                 Text("↑", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = upColor)
                 Text(
-                    text = formatBytes(upBytes),
+                    text = formatBytes(upBytes, s),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -827,7 +826,7 @@ private fun TrafficDonutCard(
             ) {
                 Text("↓", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = accentColor)
                 Text(
-                    text = formatBytes(downBytes),
+                    text = formatBytes(downBytes, s),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,

@@ -1,6 +1,5 @@
 package com.flclash.nativevpn.data
 
-import android.util.Base64
 import com.flclash.nativevpn.model.ProxyNode
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -9,6 +8,7 @@ import org.yaml.snakeyaml.DumperOptions
 import org.yaml.snakeyaml.Yaml
 import java.net.URI
 import java.net.URLDecoder
+import java.util.Base64
 import java.util.UUID
 
 object SubscriptionParser {
@@ -112,7 +112,7 @@ object SubscriptionParser {
             .trim()
 
     private fun parseVlessMap(uriStr: String): LinkedHashMap<String, Any>? = runCatching {
-        val uri = URI(uriStr)
+        val uri = safeUri(uriStr)
         val uuid = uri.userInfo ?: return null
         val host = uri.host ?: return null
         val port = if (uri.port > 0) uri.port else 443
@@ -210,7 +210,7 @@ object SubscriptionParser {
     }.getOrNull()
 
     private fun parseTrojanMap(uriStr: String): LinkedHashMap<String, Any>? = runCatching {
-        val uri = URI(uriStr)
+        val uri = safeUri(uriStr)
         val password = uri.userInfo ?: return null
         val host = uri.host ?: return null
         val port = if (uri.port > 0) uri.port else 443
@@ -253,14 +253,16 @@ object SubscriptionParser {
             val atParts = mainPart.split("@", limit = 2)
             val userInfo = tryDecodeBase64(atParts[0]) ?: decodeUrl(atParts[0])
             val creds = userInfo.split(":", limit = 2)
-            val hostPort = atParts[1].substringBefore("?").split(":", limit = 2)
-            Quad(creds[0], creds.getOrElse(1) { "" }, hostPort[0], hostPort.getOrElse(1) { "443" }.toInt())
+            val rawHostPort = atParts[1].substringBefore("?").substringBefore("/")
+            val (h, p) = parseHostPort(rawHostPort, 443) ?: return null
+            Quad(creds[0], creds.getOrElse(1) { "" }, h, p)
         } else {
             val decoded = tryDecodeBase64(mainPart) ?: return null
             val atParts = decoded.split("@", limit = 2)
+            if (atParts.size < 2) return null
             val creds = atParts[0].split(":", limit = 2)
-            val hostPort = atParts[1].split(":", limit = 2)
-            Quad(creds[0], creds[1], hostPort[0], hostPort[1].toInt())
+            val (h, p) = parseHostPort(atParts[1].substringBefore("?").substringBefore("/"), 443) ?: return null
+            Quad(creds[0], creds.getOrElse(1) { "" }, h, p)
         }
 
         val name = fragmentName.ifBlank { "$host:$port" }
@@ -306,7 +308,7 @@ object SubscriptionParser {
     }.getOrNull()
 
     private fun parseHysteria1Map(uriStr: String): LinkedHashMap<String, Any>? = runCatching {
-        val uri = URI(uriStr)
+        val uri = safeUri(uriStr)
         val host = uri.host ?: return null
         val port = if (uri.port > 0) uri.port else 443
         val params = parseQuery(uri.rawQuery)
@@ -330,7 +332,7 @@ object SubscriptionParser {
 
     private fun parseHysteria2Map(uriStr: String): LinkedHashMap<String, Any>? = runCatching {
         val normalized = uriStr.replaceFirst(Regex("^hy2://", RegexOption.IGNORE_CASE), "hysteria2://")
-        val uri = URI(normalized)
+        val uri = safeUri(normalized)
         val password = uri.userInfo ?: return null
         val host = uri.host ?: return null
         val port = if (uri.port > 0) uri.port else 443
@@ -355,7 +357,7 @@ object SubscriptionParser {
     }.getOrNull()
 
     private fun parseTuicMap(uriStr: String): LinkedHashMap<String, Any>? = runCatching {
-        val uri = URI(uriStr)
+        val uri = safeUri(uriStr)
         val userParts = (uri.userInfo ?: return null).split(":", limit = 2)
         val uuid = userParts[0]
         val password = userParts.getOrElse(1) { "" }
@@ -382,7 +384,7 @@ object SubscriptionParser {
 
     private fun parseWireGuardMap(uriStr: String): LinkedHashMap<String, Any>? = runCatching {
         val normalized = uriStr.replaceFirst(Regex("^wg://", RegexOption.IGNORE_CASE), "wireguard://")
-        val uri = URI(normalized)
+        val uri = safeUri(normalized)
         val privateKey = decodeUrl(uri.userInfo)
         val host = uri.host ?: return null
         val port = if (uri.port > 0) uri.port else 51820
@@ -410,7 +412,7 @@ object SubscriptionParser {
     }.getOrNull()
 
     private fun parseSocksMap(uriStr: String): LinkedHashMap<String, Any>? = runCatching {
-        val uri = URI(uriStr)
+        val uri = safeUri(uriStr)
         val host = uri.host ?: return null
         val port = if (uri.port > 0) uri.port else 1080
         val name = sanitizeName(decodeUrl(uri.rawFragment)).ifBlank { "SOCKS5 $host:$port" }
@@ -429,7 +431,7 @@ object SubscriptionParser {
     }.getOrNull()
 
     private fun parseHttpProxyMap(uriStr: String): LinkedHashMap<String, Any>? = runCatching {
-        val uri = URI(uriStr)
+        val uri = safeUri(uriStr)
         val host = uri.host ?: return null
         val isTls = uri.scheme.equals("https", ignoreCase = true)
         val port = if (uri.port > 0) uri.port else if (isTls) 443 else 8080
@@ -471,14 +473,71 @@ object SubscriptionParser {
         return runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
     }
 
+    private fun safeUri(uriStr: String): URI {
+        val hashIdx = uriStr.indexOf('#')
+        if (hashIdx < 0) return URI(uriStr.replace(" ", "%20"))
+        val mainPart = uriStr.substring(0, hashIdx).replace(" ", "%20")
+        val rawFrag = uriStr.substring(hashIdx + 1)
+        val safeFrag = buildString(rawFrag.length) {
+            for (ch in rawFrag) {
+                when (ch) {
+                    ' ' -> append("%20")
+                    '|' -> append("%7C")
+                    '[' -> append("%5B")
+                    ']' -> append("%5D")
+                    '{' -> append("%7B")
+                    '}' -> append("%7D")
+                    '"' -> append("%22")
+                    '<' -> append("%3C")
+                    '>' -> append("%3E")
+                    '^' -> append("%5E")
+                    '`' -> append("%60")
+                    else -> append(ch)
+                }
+            }
+        }
+        return URI("$mainPart#$safeFrag")
+    }
+
+    private fun parseHostPort(raw: String, defaultPort: Int): Pair<String, Int>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        return if (trimmed.startsWith("[")) {
+            val closeIdx = trimmed.indexOf(']')
+            if (closeIdx <= 1) return null
+            val host = trimmed.substring(1, closeIdx)
+            val rest = trimmed.substring(closeIdx + 1)
+            val port = if (rest.startsWith(":")) {
+                rest.substring(1).toIntOrNull() ?: return null
+            } else {
+                defaultPort
+            }
+            host to port
+        } else {
+            val colonIdx = trimmed.lastIndexOf(':')
+            if (colonIdx > 0) {
+                val host = trimmed.substring(0, colonIdx)
+                val port = trimmed.substring(colonIdx + 1).toIntOrNull() ?: return null
+                host to port
+            } else {
+                trimmed to defaultPort
+            }
+        }
+    }
+
     private fun tryDecodeBase64(input: String): String? {
-        val clean = input.replace("\n", "").replace("\r", "").trim()
-        if (clean.length < 8) return null
-        return runCatching {
-            val bytes = Base64.decode(clean, Base64.DEFAULT or Base64.URL_SAFE)
-            val text = String(bytes, Charsets.UTF_8)
-            if (text.contains("://") || text.contains("{") || text.contains("proxies:") || text.contains(":")) text else null
-        }.getOrNull()
+        val clean = input.replace("\n", "").replace("\r", "").replace(" ", "").trim()
+        if (clean.length < 4) return null
+        val padded = when (clean.length % 4) {
+            2 -> "$clean=="
+            3 -> "$clean="
+            else -> clean
+        }
+        val bytes = runCatching { Base64.getDecoder().decode(padded) }.getOrNull()
+            ?: runCatching { Base64.getUrlDecoder().decode(padded) }.getOrNull()
+            ?: return null
+        val text = String(bytes, Charsets.UTF_8)
+        return if (text.contains("://") || text.contains("{") || text.contains("proxies:") || text.contains(":")) text else null
     }
 
     private data class Quad(val a: String, val b: String, val c: String, val d: Int)
