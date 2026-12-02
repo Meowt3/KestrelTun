@@ -39,15 +39,22 @@ jobs:
           chmod +x app/src/main/jniLibs/*/libmihomo.so
           ls -lh app/src/main/jniLibs/*/*
 
-      - name: Generate Release Signing Keystore
+      - name: Restore Release Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore app/keystore.jks \
-            -storepass kestreltun2026 \
-            -keypass kestreltun2026 \
-            -alias kestreltun \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=KestrelTun, OU=Android, O=KestrelTun, L=Global, ST=Global, C=US"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/keystore.jks
+            echo "Restored persistent release keystore from KEYSTORE_BASE64 secret"
+          else
+            keytool -genkeypair -v \
+              -keystore app/keystore.jks \
+              -storepass kestreltun2026 \
+              -keypass kestreltun2026 \
+              -alias kestreltun \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=KestrelTun, OU=Android, O=KestrelTun, L=Global, ST=Global, C=US"
+          fi
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -63,35 +70,33 @@ jobs:
       - name: Prepare APK Artifacts
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.4-universal-release.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.4-arm64-v8a-release.apk
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.4-armeabi-v7a-release.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.4-x86_64-release.apk
+          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.5-universal-release.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.5-arm64-v8a-release.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.5-armeabi-v7a-release.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.5-x86_64-release.apk
           ls -lh dist/
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KestrelTun-v1.2.4-release-apks
+          name: KestrelTun-v1.2.5-release-apks
           path: dist/*.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.4
-          name: KestrelTun v1.2.4 (Notification Rescan, Ping Fix & Translucent Quick Toggle)
+          tag_name: v1.2.5
+          name: KestrelTun v1.2.5 (Persistent Signing Key for In-Place Updates)
           body: |
-            ### What's New in KestrelTun v1.2.4
-            - **Ping Timeout & LTE Saturation Fix**: Latencies `>= timeoutMs` (such as `3001–3005 ms` on Hysteria2) are now properly treated as `Timeout` instead of `Success`; batch group delay is capped at `<= 150` nodes and large lists use 24-slot concurrency to prevent mobile LTE NAT saturation.
-            - **Non-Dismissible VPN Notification + Rescan Button**: Added `deleteIntent` auto-restore (`ACTION_RESTORE_NOTIFICATION`) and `FOREGROUND_SERVICE_IMMEDIATE` so the notification stays visible even after swipe/Clear All, plus a **Rescan** button directly in the notification shade.
-            - **Non-Minimizing Quick Toggle (Samsung Modes & Routines)**: Switched `QuickActionActivity` to a translucent no-animation theme (`Theme.KestrelQuickAction`) with a dedicated `taskAffinity` and added a headless `QuickActionReceiver` broadcast toggle.
+            ### What's New in KestrelTun v1.2.5
+            - **Persistent Release Signing Key**: CI now restores a fixed signing keystore from `KEYSTORE_BASE64` instead of generating a new key on every build. Starting from v1.2.5, all future releases can be installed directly as updates without uninstalling or losing settings.
+            - Includes all v1.2.4 improvements (ping timeout cutoff, non-dismissible notification + Rescan button, translucent quick toggle).
 
-            ### Что нового в KestrelTun v1.2.4
-            - **Фикс пинга `3001 ms` и массовых `Timeout`**: задержки `>= timeoutMs` (например `3001–3005 ms` на Hysteria2) теперь считаются `Timeout`, а не рабочим сервером; batch-тест ограничен группами до 150 узлов (для больших списков — 24 слота), чтобы не забивать LTE-модем.
-            - **Неудаляемое уведомление + кнопка «Перескан»**: добавлено авто-восстановление уведомления при смахивании или «Очистить все», а также кнопка **Перескан** прямо в шторке уведомлений.
-            - **Переключение из сценариев Samsung без сворачивания**: `QuickActionActivity` переведён на прозрачную тему без анимаций (`Theme.KestrelQuickAction`) с отдельным `taskAffinity`, плюс добавлен `QuickActionReceiver` для broadcast-переключения.
+            ### Что нового в KestrelTun v1.2.5
+            - **Постоянный ключ подписи релизов**: CI теперь использует единый постоянный ключ из `KEYSTORE_BASE64` вместо генерации нового ключа при каждой сборке. Начиная с v1.2.5, все следующие релизы будут ставиться поверх обновлением без удаления и потери настроек.
+            - Включает все улучшения v1.2.4 (фикс пинга `3001 ms`, неудаляемое уведомление + кнопка «Перескан», быстрое переключение без сворачивания).
           files: |
-            dist/KestrelTun-v1.2.4-universal-release.apk
-            dist/KestrelTun-v1.2.4-arm64-v8a-release.apk
-            dist/KestrelTun-v1.2.4-armeabi-v7a-release.apk
-            dist/KestrelTun-v1.2.4-x86_64-release.apk
+            dist/KestrelTun-v1.2.5-universal-release.apk
+            dist/KestrelTun-v1.2.5-arm64-v8a-release.apk
+            dist/KestrelTun-v1.2.5-armeabi-v7a-release.apk
+            dist/KestrelTun-v1.2.5-x86_64-release.apk
