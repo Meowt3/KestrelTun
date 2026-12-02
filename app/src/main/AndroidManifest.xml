@@ -37,15 +37,20 @@
 
         <activity
             android:name=".QuickActionActivity"
-            android:exported="true"
             android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:taskAffinity="com.kestreltun.vpn.quickaction"
-            android:launchMode="singleTask"
+            android:exported="true"
             android:theme="@style/Theme.KestrelQuickAction">
             <intent-filter>
-                <action android:name="${applicationId}.action.TOGGLE" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <action android:name="${applicationId}.action.START" />
+            </intent-filter>
+            <intent-filter>
+                <category android:name="android.intent.category.DEFAULT" />
+                <action android:name="${applicationId}.action.STOP" />
+            </intent-filter>
+            <intent-filter>
+                <category android:name="android.intent.category.DEFAULT" />
+                <action android:name="${applicationId}.action.TOGGLE" />
             </intent-filter>
         </activity>
 

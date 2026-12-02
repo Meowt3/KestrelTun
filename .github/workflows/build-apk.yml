@@ -70,33 +70,31 @@ jobs:
       - name: Prepare APK Artifacts
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.5-universal-release.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.5-arm64-v8a-release.apk
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.5-armeabi-v7a-release.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.5-x86_64-release.apk
+          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.6-universal-release.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.6-arm64-v8a-release.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.6-armeabi-v7a-release.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.6-x86_64-release.apk
           ls -lh dist/
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KestrelTun-v1.2.5-release-apks
+          name: KestrelTun-v1.2.6-release-apks
           path: dist/*.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.5
-          name: KestrelTun v1.2.5 (Persistent Signing Key for In-Place Updates)
+          tag_name: v1.2.6
+          name: KestrelTun v1.2.6 (FlClashX-Style QuickActionActivity)
           body: |
-            ### What's New in KestrelTun v1.2.5
-            - **Persistent Release Signing Key**: CI now restores a fixed signing keystore from `KEYSTORE_BASE64` instead of generating a new key on every build. Starting from v1.2.5, all future releases can be installed directly as updates without uninstalling or losing settings.
-            - Includes all v1.2.4 improvements (ping timeout cutoff, non-dismissible notification + Rescan button, translucent quick toggle).
+            ### What's New in KestrelTun v1.2.6
+            - **FlClashX-Style `QuickActionActivity`**: Removed `singleTask` / `taskAffinity` / `noHistory`, added `alpha = 0f` + `FLAG_NOT_TOUCHABLE` + 150ms delayed `finish()`, and added `START` / `STOP` / `TOGGLE` intent-filters so Samsung Modes & Routines toggles VPN without minimizing the active foreground app.
 
-            ### Что нового в KestrelTun v1.2.5
-            - **Постоянный ключ подписи релизов**: CI теперь использует единый постоянный ключ из `KEYSTORE_BASE64` вместо генерации нового ключа при каждой сборке. Начиная с v1.2.5, все следующие релизы будут ставиться поверх обновлением без удаления и потери настроек.
-            - Включает все улучшения v1.2.4 (фикс пинга `3001 ms`, неудаляемое уведомление + кнопка «Перескан», быстрое переключение без сворачивания).
+            ### Что нового в KestrelTun v1.2.6
+            - **`QuickActionActivity` по паттерну FlClashX**: убраны `singleTask` / `taskAffinity` / `noHistory`, добавлены `alpha = 0f`, `FLAG_NOT_TOUCHABLE`, отложенное закрытие (`150ms`) и отдельные экшены `START` / `STOP` / `TOGGLE`, чтобы сценарии Samsung не сворачивали активное приложение.
           files: |
-            dist/KestrelTun-v1.2.5-universal-release.apk
-            dist/KestrelTun-v1.2.5-arm64-v8a-release.apk
-            dist/KestrelTun-v1.2.5-armeabi-v7a-release.apk
-            dist/KestrelTun-v1.2.5-x86_64-release.apk
+            dist/KestrelTun-v1.2.6-universal-release.apk
+            dist/KestrelTun-v1.2.6-arm64-v8a-release.apk
+            dist/KestrelTun-v1.2.6-armeabi-v7a-release.apk
+            dist/KestrelTun-v1.2.6-x86_64-release.apk
