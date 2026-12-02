@@ -228,6 +228,17 @@ class KestrelCoreTest {
             val s = com.flclash.nativevpn.i18n.stringsFor(code)
             assertEquals(code, s.languageCode)
             assertTrue(s.onboardingTitle.isNotBlank())
+            assertTrue(s.rescanAction.isNotBlank())
         }
+    }
+
+    @Test
+    fun pingEngine_treatsLatencyAtOrAboveTimeoutAsInvalid() {
+        assertTrue(PingEngine.isValidLatency(66, 3000))
+        assertTrue(PingEngine.isValidLatency(2999, 3000))
+        assertFalse(PingEngine.isValidLatency(3000, 3000))
+        assertFalse(PingEngine.isValidLatency(3001, 3000))
+        assertFalse(PingEngine.isValidLatency(0, 3000))
+        assertFalse(PingEngine.isValidLatency(null, 3000))
     }
 }

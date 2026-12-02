@@ -22,6 +22,7 @@ import com.flclash.nativevpn.R
 import com.flclash.nativevpn.core.MihomoConfigGenerator
 import com.flclash.nativevpn.i18n.stringsFor
 import com.flclash.nativevpn.model.CoreEngineMode
+import com.flclash.nativevpn.model.PingState
 import com.flclash.nativevpn.model.TrafficStats
 import com.flclash.nativevpn.model.VpnRuntimeState
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,24 @@ class FlClashVpnService : VpnService() {
             }
             ACTION_RELOAD -> {
                 serviceScope.launch { reloadRunningCore() }
+                return START_STICKY
+            }
+            ACTION_RESCAN -> {
+                if (_runtimeState.value.isConnected) {
+                    serviceScope.launch { rescanAndSelectFastest() }
+                }
+                return START_STICKY
+            }
+            ACTION_RESTORE_NOTIFICATION -> {
+                val st = _runtimeState.value
+                if (st.isConnected || st.engineMode == CoreEngineMode.STARTING) {
+                    val text = if (st.isConnected && !st.activeNodeName.isNullOrBlank()) {
+                        "${st.statusMessage} • ${st.activeNodeName}"
+                    } else {
+                        st.statusMessage
+                    }
+                    startForegroundWithNotification(text)
+                }
                 return START_STICKY
             }
             else -> {
@@ -340,14 +359,67 @@ class FlClashVpnService : VpnService() {
         val stopIntent = Intent(this, FlClashVpnService::class.java).apply { action = ACTION_STOP }
         val stopPending = PendingIntent.getService(this, 1, stopIntent, pendingFlags)
 
-        return Notification.Builder(this, CHANNEL_ID)
+        val rescanIntent = Intent(this, FlClashVpnService::class.java).apply { action = ACTION_RESCAN }
+        val rescanPending = PendingIntent.getService(this, 2, rescanIntent, pendingFlags)
+
+        val restoreIntent = Intent(this, FlClashVpnService::class.java).apply { action = ACTION_RESTORE_NOTIFICATION }
+        val restorePending = PendingIntent.getService(this, 3, restoreIntent, pendingFlags)
+
+        val s = appStrings()
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("KestrelTun")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentIntent(openPending)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, appStrings().disconnectAction, stopPending).build())
-            .build()
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setDeleteIntent(restorePending)
+            .addAction(Notification.Action.Builder(null, s.rescanAction, rescanPending).build())
+            .addAction(Notification.Action.Builder(null, s.disconnectAction, stopPending).build())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+        return builder.build()
+    }
+
+    private suspend fun rescanAndSelectFastest() {
+        val app = application as FlClashApp
+        val repo = app.repository
+        val targetNodes = repo.resolveNodesForGroup(repo.activeGroupId.value)
+        if (targetNodes.isEmpty() || !app.apiClient.isCoreAlive()) return
+
+        val state = _runtimeState.value
+        val s = stringsFor(repo.appLanguage.value)
+        updateNotification("${s.proxiesTesting} • ${state.activeNodeName ?: ""}".trimEnd(' ', '•'))
+
+        val deferred = kotlinx.coroutines.CompletableDeferred<Map<String, PingState>>()
+        app.pingEngine.testNodesLive(targetNodes, repo.autoPingConfig.value) { results ->
+            deferred.complete(results)
+        }
+        val results = deferred.await()
+        val best = targetNodes.mapNotNull { node ->
+            val st = results[node.id] as? PingState.Success ?: return@mapNotNull null
+            node to st.latencyMs
+        }.minWithOrNull(compareBy<Pair<com.flclash.nativevpn.model.ProxyNode, Int>> { it.second }.thenBy { it.first.name.lowercase() })
+
+        if (best != null && _runtimeState.value.isConnected) {
+            val (node, ms) = best
+            app.autoTestScheduler.notifyManualSelection()
+            repo.setSelectedNode(node)
+            val exactName = MihomoConfigGenerator.resolveExactName(node)
+            app.apiClient.selectProxy(MihomoConfigGenerator.MAIN_GROUP_NAME, exactName)
+            app.apiClient.selectProxy("GLOBAL", exactName)
+            if (repo.autoPingConfig.value.closeConnectionsOnSwitch) {
+                app.apiClient.closeAllConnections()
+            }
+            app.autoTestScheduler.markSelected(node, ms)
+            updateActiveNode(node.name)
+            app.processManager.appendLog("[RESCAN] Switched to fastest: ${node.name} (${ms} ms)")
+        } else if (_runtimeState.value.isConnected) {
+            val cur = _runtimeState.value
+            updateNotification("${cur.statusMessage} • ${cur.activeNodeName ?: "PROXY"}")
+        }
     }
 
 
@@ -487,6 +559,8 @@ class FlClashVpnService : VpnService() {
         const val ACTION_START = "com.flclash.nativevpn.START"
         const val ACTION_STOP = "com.flclash.nativevpn.STOP"
         const val ACTION_RELOAD = "com.flclash.nativevpn.RELOAD"
+        const val ACTION_RESCAN = "com.flclash.nativevpn.RESCAN"
+        const val ACTION_RESTORE_NOTIFICATION = "com.flclash.nativevpn.RESTORE_NOTIFICATION"
         private const val CHANNEL_ID = "flclash_vpn_channel"
         private const val NOTIFICATION_ID = 1042
 

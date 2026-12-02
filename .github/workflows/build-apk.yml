@@ -63,37 +63,35 @@ jobs:
       - name: Prepare APK Artifacts
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.3-universal-release.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.3-arm64-v8a-release.apk
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.3-armeabi-v7a-release.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.3-x86_64-release.apk
+          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.4-universal-release.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.4-arm64-v8a-release.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.4-armeabi-v7a-release.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.4-x86_64-release.apk
           ls -lh dist/
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KestrelTun-v1.2.3-release-apks
+          name: KestrelTun-v1.2.4-release-apks
           path: dist/*.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.3
-          name: KestrelTun v1.2.3 (Zero-Touch Auto Mode & 6 Languages)
+          tag_name: v1.2.4
+          name: KestrelTun v1.2.4 (Notification Rescan, Ping Fix & Translucent Quick Toggle)
           body: |
-            ### What's New in KestrelTun v1.2.3
-            - **6-Language Localization**: English, Russian, Chinese, Spanish, German, and Turkish with a first-launch-only language picker and instant language switching in Settings.
-            - **Zero-Touch Auto Mode**: Auto-group enabled by default, pre-verification of recovery candidates before switching live traffic, 10-minute cooldown for failed nodes, `toleranceMs` hysteresis fix, and reactive recovery even when screen is off.
-            - **Core Watchdog & Battery Optimization**: Automatic `mihomo` restart on unexpected process exit and 1-tap Battery Optimization whitelist in Settings -> Auto.
-            - **Bug Fixes**: Fixed standard/URL-safe Base64, IPv6, and unencoded URI fragments in `SubscriptionParser`; fixed VPN start/stop race conditions; atomic `nodes_v2.json` writes; persistent session traffic across tab switches; and `try/finally` temp core cleanup in `PingEngine`.
+            ### What's New in KestrelTun v1.2.4
+            - **Ping Timeout & LTE Saturation Fix**: Latencies `>= timeoutMs` (such as `3001–3005 ms` on Hysteria2) are now properly treated as `Timeout` instead of `Success`; batch group delay is capped at `<= 150` nodes and large lists use 24-slot concurrency to prevent mobile LTE NAT saturation.
+            - **Non-Dismissible VPN Notification + Rescan Button**: Added `deleteIntent` auto-restore (`ACTION_RESTORE_NOTIFICATION`) and `FOREGROUND_SERVICE_IMMEDIATE` so the notification stays visible even after swipe/Clear All, plus a **Rescan** button directly in the notification shade.
+            - **Non-Minimizing Quick Toggle (Samsung Modes & Routines)**: Switched `QuickActionActivity` to a translucent no-animation theme (`Theme.KestrelQuickAction`) with a dedicated `taskAffinity` and added a headless `QuickActionReceiver` broadcast toggle.
 
-            ### Что нового в KestrelTun v1.2.3
-            - **Локализация на 6 языков**: русский, английский, китайский, испанский, немецкий и турецкий — выбор строго при первом открытии и мгновенное переключение в Настройках.
-            - **Режим «Нажал и работает»**: авто-режим по умолчанию, предпроверка кандидатов до переключения живого трафика, 10-минутный cooldown для сбойных серверов, исправленный гистерезис `toleranceMs` и реактивное восстановление при выключенном экране.
-            - **Watchdog ядра и оптимизация батареи**: автоматический перезапуск `mihomo` при неожиданном падении и кнопка отключения оптимизации батареи в Настройках -> Авто.
-            - **Исправления багов**: парсер подписок (стандартный/URL-safe Base64, IPv6, фрагменты URI), защита от гонок запуска/остановки VPN, атомарная запись `nodes_v2.json`, сохранение трафика сессии при смене вкладок и очистка временного ядра в `PingEngine`.
+            ### Что нового в KestrelTun v1.2.4
+            - **Фикс пинга `3001 ms` и массовых `Timeout`**: задержки `>= timeoutMs` (например `3001–3005 ms` на Hysteria2) теперь считаются `Timeout`, а не рабочим сервером; batch-тест ограничен группами до 150 узлов (для больших списков — 24 слота), чтобы не забивать LTE-модем.
+            - **Неудаляемое уведомление + кнопка «Перескан»**: добавлено авто-восстановление уведомления при смахивании или «Очистить все», а также кнопка **Перескан** прямо в шторке уведомлений.
+            - **Переключение из сценариев Samsung без сворачивания**: `QuickActionActivity` переведён на прозрачную тему без анимаций (`Theme.KestrelQuickAction`) с отдельным `taskAffinity`, плюс добавлен `QuickActionReceiver` для broadcast-переключения.
           files: |
-            dist/KestrelTun-v1.2.3-universal-release.apk
-            dist/KestrelTun-v1.2.3-arm64-v8a-release.apk
-            dist/KestrelTun-v1.2.3-armeabi-v7a-release.apk
-            dist/KestrelTun-v1.2.3-x86_64-release.apk
+            dist/KestrelTun-v1.2.4-universal-release.apk
+            dist/KestrelTun-v1.2.4-arm64-v8a-release.apk
+            dist/KestrelTun-v1.2.4-armeabi-v7a-release.apk
+            dist/KestrelTun-v1.2.4-x86_64-release.apk

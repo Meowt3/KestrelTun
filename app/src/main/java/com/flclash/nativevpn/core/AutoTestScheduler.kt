@@ -277,7 +277,7 @@ class AutoTestScheduler(
                     if (!hasUnderlyingInternet()) return
 
                     val delayMs = apiClient.testProxyDelay(exactName, cfg.testUrl, cfg.timeoutMs)
-                    if (delayMs != null && delayMs > 0) {
+                    if (PingEngine.isValidLatency(delayMs, cfg.timeoutMs)) {
                         // Node responded -> was only a micro-glitch or single bad host, enter short healthy cooldown
                         lastHealthyCheckMillis = System.currentTimeMillis()
                         clearProxyErrors()
@@ -349,10 +349,11 @@ class AutoTestScheduler(
                 // Pre-verify candidate latency BEFORE switching live VPN traffic
                 val exactName = MihomoConfigGenerator.resolveExactName(candidate)
                 val verifiedMs = apiClient.testProxyDelay(exactName, cfg.testUrl, cfg.timeoutMs)
-                if (verifiedMs != null && verifiedMs > 0) {
+                if (PingEngine.isValidLatency(verifiedMs, cfg.timeoutMs)) {
+                    val ms = verifiedMs!!
                     failedNodeCooldownUntilMs.remove(candidate.id)
-                    applySelectionAndWait(candidate, verifiedMs)
-                    _lastStatusText.value = "${candidate.name} ($verifiedMs ${s().unitMs})"
+                    applySelectionAndWait(candidate, ms)
+                    _lastStatusText.value = "${candidate.name} ($ms ${s().unitMs})"
                     onStatusLog("[AUTO] Recovered: ${candidate.name} (${verifiedMs} ms, candidate #${idx + 1})")
                     return
                 } else {

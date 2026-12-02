@@ -107,10 +107,20 @@ class PingEngine(
                 val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }
                 val timeoutMs = config.timeoutMs.coerceIn(2500, DEFAULT_TIMEOUT_MS)
                 val allNodesByExactName = repository.nodes.value.groupBy { MihomoConfigGenerator.resolveExactName(it) }
+                val activeGroupId = repository.activeGroupId.value
+                val customGroupName = repository.customGroups.value
+                    .firstOrNull { it.id == activeGroupId }
+                    ?.name?.trim()?.takeIf { it.isNotEmpty() }
 
-                // Fast path: native Go batch delay test inside mihomo (1 HTTP call instead of N)
-                val batchResults = if (coreAlive && uniqueNodes.size > 3) {
-                    apiClient.testGroupDelay(MihomoConfigGenerator.MAIN_GROUP_NAME, testUrl, timeoutMs)
+                // Fast path: native Go batch delay test ONLY when group size <= 150 (avoids LTE NAT saturation)
+                val batchGroupName = when {
+                    customGroupName != null && uniqueNodes.size in 4..150 -> customGroupName
+                    customGroupName == null && uniqueNodes.size in 4..150 && uniqueNodes.size == allNodesByExactName.size ->
+                        MihomoConfigGenerator.MAIN_GROUP_NAME
+                    else -> null
+                }
+                val batchResults = if (coreAlive && batchGroupName != null) {
+                    apiClient.testGroupDelay(batchGroupName, testUrl, timeoutMs)
                 } else {
                     null
                 }
@@ -119,8 +129,8 @@ class PingEngine(
                     for (node in uniqueNodes) {
                         val exactName = MihomoConfigGenerator.resolveExactName(node)
                         val latency = batchResults[exactName]
-                        val state = if (latency != null && latency > 0) {
-                            PingState.Success(latency)
+                        val state = if (isValidLatency(latency, timeoutMs)) {
+                            PingState.Success(latency!!)
                         } else {
                             PingState.Timeout
                         }
@@ -130,8 +140,12 @@ class PingEngine(
                         }
                     }
                 } else {
-                    // Fallback: bounded concurrent per-node checks
-                    val concurrency = if (coreAlive) SAFE_FAST_CONCURRENCY else config.maxConcurrency.coerceIn(8, 24)
+                    // Bounded concurrent per-node checks (24 slots for large lists prevents mobile LTE/NAT saturation)
+                    val concurrency = when {
+                        !coreAlive -> config.maxConcurrency.coerceIn(8, 24)
+                        uniqueNodes.size > 150 -> LTE_SAFE_CONCURRENCY
+                        else -> SAFE_FAST_CONCURRENCY
+                    }
                     val semaphore = Semaphore(concurrency)
                     val doneCounter = AtomicInteger(0)
 
@@ -152,8 +166,8 @@ class PingEngine(
                                 } else {
                                     measureTcpPing(node.server, node.port, timeoutMs)
                                 }
-                                val state = if (latency != null && latency > 0) {
-                                    PingState.Success(latency)
+                                val state = if (isValidLatency(latency, timeoutMs)) {
+                                    PingState.Success(latency!!)
                                 } else {
                                     PingState.Timeout
                                 }
@@ -190,13 +204,14 @@ class PingEngine(
             _pingStates.update { it + (node.id to PingState.Testing) }
             val coreAlive = apiClient.isCoreAlive()
             val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }
+            val timeoutMs = config.timeoutMs.coerceIn(2500, DEFAULT_TIMEOUT_MS)
             val exactName = MihomoConfigGenerator.resolveExactName(node)
             val latency = if (coreAlive) {
-                apiClient.testProxyDelay(exactName, testUrl, DEFAULT_TIMEOUT_MS)
+                apiClient.testProxyDelay(exactName, testUrl, timeoutMs)
             } else {
-                measureTcpPing(node.server, node.port, config.timeoutMs)
+                measureTcpPing(node.server, node.port, timeoutMs)
             }
-            val result = if (latency != null && latency > 0) PingState.Success(latency) else PingState.Timeout
+            val result = if (isValidLatency(latency, timeoutMs)) PingState.Success(latency!!) else PingState.Timeout
             val siblings = repository.nodes.value.filter { MihomoConfigGenerator.resolveExactName(it) == exactName }
             _pingStates.update { current ->
                 val updated = current.toMutableMap()
@@ -225,8 +240,12 @@ class PingEngine(
 
     companion object {
         const val SAFE_FAST_CONCURRENCY = 64
+        const val LTE_SAFE_CONCURRENCY = 24
         const val DEFAULT_TIMEOUT_MS = 3000
         const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"
+
+        fun isValidLatency(latencyMs: Int?, timeoutMs: Int): Boolean =
+            latencyMs != null && latencyMs in 1 until timeoutMs
 
         /**
          * Smart queue order: previously working nodes run first (fastest first) so live results

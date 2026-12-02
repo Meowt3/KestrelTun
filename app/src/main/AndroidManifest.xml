@@ -40,14 +40,23 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:taskAffinity=""
-            android:launchMode="singleInstance"
-            android:theme="@android:style/Theme.NoDisplay">
+            android:taskAffinity="com.kestreltun.vpn.quickaction"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.KestrelQuickAction">
             <intent-filter>
                 <action android:name="${applicationId}.action.TOGGLE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".QuickActionReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="${applicationId}.action.TOGGLE_BROADCAST" />
+                <action android:name="${applicationId}.action.TOGGLE" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".vpn.FlClashVpnService"
