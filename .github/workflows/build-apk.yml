@@ -70,31 +70,35 @@ jobs:
       - name: Prepare APK Artifacts
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.6-universal-release.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.6-arm64-v8a-release.apk
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.6-armeabi-v7a-release.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.6-x86_64-release.apk
+          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-v1.2.7-universal-release.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-v1.2.7-arm64-v8a-release.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-v1.2.7-armeabi-v7a-release.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-v1.2.7-x86_64-release.apk
           ls -lh dist/
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KestrelTun-v1.2.6-release-apks
+          name: KestrelTun-v1.2.7-release-apks
           path: dist/*.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.6
-          name: KestrelTun v1.2.6 (FlClashX-Style QuickActionActivity)
+          tag_name: v1.2.7
+          name: KestrelTun v1.2.7 (Seamless Samsung Routines Dynamic Shortcuts)
           body: |
-            ### What's New in KestrelTun v1.2.6
-            - **FlClashX-Style `QuickActionActivity`**: Removed `singleTask` / `taskAffinity` / `noHistory`, added `alpha = 0f` + `FLAG_NOT_TOUCHABLE` + 150ms delayed `finish()`, and added `START` / `STOP` / `TOGGLE` intent-filters so Samsung Modes & Routines toggles VPN without minimizing the active foreground app.
+            ### What's New in KestrelTun v1.2.7
+            - **Seamless Samsung Modes & Routines (FlClashX-style Dynamic Shortcuts)**: Replaced static `shortcuts.xml` with `ShortcutManagerCompat.setDynamicShortcuts` using `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_MULTIPLE_TASK` for **Start VPN**, **Stop VPN**, and **Toggle VPN** so switching VPN no longer minimizes the active app or exits to the home screen.
+            - **Smart Cold-Start Hold**: `QuickActionActivity` now stays transparent and touch-through until `FlClashVpnService` finishes starting (instead of a fixed 150ms timer), ensuring reliable foreground service promotion.
+            - **Note for Samsung Routines**: After updating, re-select the KestrelTun action in your existing Samsung Routine so One UI picks up the new dynamic shortcut intent.
 
-            ### Что нового в KestrelTun v1.2.6
-            - **`QuickActionActivity` по паттерну FlClashX**: убраны `singleTask` / `taskAffinity` / `noHistory`, добавлены `alpha = 0f`, `FLAG_NOT_TOUCHABLE`, отложенное закрытие (`150ms`) и отдельные экшены `START` / `STOP` / `TOGGLE`, чтобы сценарии Samsung не сворачивали активное приложение.
+            ### Что нового в KestrelTun v1.2.7
+            - **Бесшовные сценарии Samsung (динамические ярлыки как в FlClashX)**: статический `shortcuts.xml` заменён на `ShortcutManagerCompat.setDynamicShortcuts` с флагами `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_MULTIPLE_TASK` и тремя действиями (**Включить VPN**, **Выключить VPN**, **Переключить VPN**), чтобы при переключении не сворачивалось активное приложение и не происходил выход на главный экран.
+            - **Удержание при холодном старте**: `QuickActionActivity` остаётся прозрачным и не перехватывает касания до завершения старта `FlClashVpnService` (вместо фиксированных 150 мс).
+            - **Важно для сценариев Samsung**: после обновления перевыберите действие KestrelTun в существующем сценарии One UI, чтобы он подхватил новый динамический ярлык.
           files: |
-            dist/KestrelTun-v1.2.6-universal-release.apk
-            dist/KestrelTun-v1.2.6-arm64-v8a-release.apk
-            dist/KestrelTun-v1.2.6-armeabi-v7a-release.apk
-            dist/KestrelTun-v1.2.6-x86_64-release.apk
+            dist/KestrelTun-v1.2.7-universal-release.apk
+            dist/KestrelTun-v1.2.7-arm64-v8a-release.apk
+            dist/KestrelTun-v1.2.7-armeabi-v7a-release.apk
+            dist/KestrelTun-v1.2.7-x86_64-release.apk

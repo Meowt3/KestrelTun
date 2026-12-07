@@ -28,6 +28,7 @@ class FlClashApp : Application() {
     override fun onCreate() {
         super.onCreate()
         repository = SettingsRepository(this)
+        QuickActionActivity.registerDynamicShortcuts(this, repository.appLanguage.value)
         processManager = MihomoProcessManager(this)
         apiClient = MihomoApiClient()
         pingEngine = PingEngine(apiClient, processManager, repository)

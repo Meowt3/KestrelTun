@@ -116,10 +116,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAppLanguage(code: String) {
         repository.setAppLanguage(code)
+        com.flclash.nativevpn.QuickActionActivity.registerDynamicShortcuts(app, code)
     }
 
     fun completeLanguageOnboarding(code: String) {
         repository.completeLanguageOnboarding(code)
+        com.flclash.nativevpn.QuickActionActivity.registerDynamicShortcuts(app, code)
     }
 
     init {
